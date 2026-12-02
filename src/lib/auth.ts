@@ -10,6 +10,8 @@ export interface SessionUser {
 	name: string;
 	role: Role;
 	personId: number | null;
+	/** When they last finished or closed the guided tour. */
+	touredAt: string | null;
 }
 
 export const ROLE_LABELS: Record<Role, string> = {
@@ -89,7 +91,7 @@ export function endAllSessions(userId: number) {
 export function sessionUser(token: string): SessionUser | null {
 	const hash = sha256(token);
 	const row = get<SessionUser & { expiresAt: number }>(
-		`SELECT u.id, u.email, u.name, u.role, u.person_id AS personId, s.expires_at AS expiresAt
+		`SELECT u.id, u.email, u.name, u.role, u.person_id AS personId, u.toured_at AS touredAt, s.expires_at AS expiresAt
 		 FROM sessions s JOIN users u ON u.id = s.user_id
 		 WHERE s.token_hash = ? AND u.disabled = 0`,
 		hash,

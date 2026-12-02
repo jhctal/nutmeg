@@ -91,6 +91,7 @@ export function mountTree(root: HTMLElement, data: TreeData, startId: number | n
 	function makeCard(p: TreePerson) {
 		const card = svg('g', {
 			class: `card ${p.sex ?? ''} ${p.deceased ? 'deceased' : ''}`,
+			'data-id': p.id,
 			tabindex: 0,
 			role: 'button',
 			'aria-label': p.name,

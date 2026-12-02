@@ -59,6 +59,9 @@ const current = (href: string) => (href === '/' ? path === '/' : path.startsWith
 						))}
 					</nav>
 					<div class="who">
+						<a class="button guide-button" href="/?tour=1" data-guide>
+							<span aria-hidden="true">?</span> Guide
+						</a>
 						<span>
 							{user.name} · {ROLE_LABELS[user.role]}
 						</span>

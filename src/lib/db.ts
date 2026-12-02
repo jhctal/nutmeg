@@ -113,6 +113,10 @@ const MIGRATIONS = [
 		updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 	);
 	`,
+	`
+	-- When the user finished or closed the guided tour; NULL means show it on next visit.
+	ALTER TABLE users ADD COLUMN toured_at TEXT;
+	`,
 ];
 
 function open() {

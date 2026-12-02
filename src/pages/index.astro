@@ -15,11 +15,20 @@ const data = treeData(homeId);
 const startId = focus ?? user.personId ?? homeId;
 // Escape "<" so names can't close the script tag.
 const json = JSON.stringify({ data, startId, openPanel: !!focus, meId: user.personId, canDelete: isAdmin(user.role) }).replace(/</g, '\\u003c');
+// The guided tour starts by itself until they've seen it, or when they press Guide.
+const tour = JSON.stringify({
+	auto: !user.touredAt || Astro.url.searchParams.has('tour'),
+	firstName: user.name.split(' ')[0],
+	admin: isAdmin(user.role),
+	superadmin: user.role === 'superadmin',
+	meId: user.personId,
+}).replace(/</g, '\\u003c');
 const pinned = pinnedAnnouncements();
 const todays = upcoming(0);
 ---
 
 <Layout title="Tree" full>
+	<script type="application/json" id="tour-data" set:html={tour} />
 	{
 		data.people.length === 0 ? (
 			<div class="main" style="text-align:center;padding-top:15vh">
@@ -87,11 +96,29 @@ const todays = upcoming(0);
 
 <script>
 	import { mountTree } from '../scripts/tree';
+	import { nutmegTour } from '../scripts/nutmeg-tour';
+	import { startTour } from '../scripts/tour';
 	const root = document.getElementById('tree');
 	const raw = document.getElementById('tree-data');
 	if (root && raw) {
 		const { data, startId, openPanel, meId, canDelete } = JSON.parse(raw.textContent!);
 		mountTree(root, data, startId, openPanel, meId, canDelete);
+	}
+
+	// Guided tour: starts by itself the first time, and again whenever Guide is pressed.
+	const tourRaw = document.getElementById('tour-data');
+	if (tourRaw) {
+		const { auto, ...options } = JSON.parse(tourRaw.textContent!);
+		const run = () =>
+			startTour(nutmegTour(options), () => {
+				fetch('/api/tour', { method: 'POST' }).catch(() => {});
+			});
+		document.querySelector('[data-guide]')?.addEventListener('click', (e) => {
+			e.preventDefault();
+			run();
+		});
+		// Let the tree finish drawing first so the tour can point at it.
+		if (auto) requestAnimationFrame(() => setTimeout(run, 300));
 	}
 
 	// Dismissed banners stay hidden in this browser only.
