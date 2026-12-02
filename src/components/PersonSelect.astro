@@ -1,0 +1,27 @@
+---
+import { fullName, lifespan, type Person } from '../lib/people';
+
+interface Props {
+	name: string;
+	people: Person[];
+	exclude?: number[];
+	id?: string;
+	required?: boolean;
+}
+
+const { name, people, exclude = [], id, required = true } = Astro.props;
+---
+
+<select name={name} id={id} required={required}>
+	<option value="">Choose a person…</option>
+	{
+		people
+			.filter((p) => !exclude.includes(p.id))
+			.map((p) => (
+				<option value={p.id}>
+					{fullName(p)}
+					{lifespan(p) ? ` (${lifespan(p)})` : ''}
+				</option>
+			))
+	}
+</select>

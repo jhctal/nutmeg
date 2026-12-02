@@ -1,0 +1,41 @@
+---
+import Layout from '../../../layouts/Layout.astro';
+import PersonForm from '../../../components/PersonForm.astro';
+import { ChangeError, submit, updateFrom } from '../../../lib/changes';
+import { id } from '../../../lib/forms';
+import { fullName, getPerson, parsePersonForm, type PersonFields } from '../../../lib/people';
+
+const personId = id(Astro.params.id);
+const person = personId ? getPerson(personId) : null;
+if (!person) return new Response('Not found', { status: 404 });
+
+let errors: string[] = [];
+let values: Partial<PersonFields> = person;
+
+if (Astro.request.method === 'POST') {
+	const parsed = parsePersonForm(await Astro.request.formData());
+	values = parsed.data;
+	errors = parsed.errors;
+	if (!errors.length) {
+		const change = updateFrom(person.id, parsed.data);
+		if (!change) return Astro.redirect(`/people/${person.id}`);
+		try {
+			const result = submit(Astro.locals.user!, change);
+			return Astro.redirect(`/people/${person.id}?done=${result.applied ? 'applied' : 'pending'}`);
+		} catch (err) {
+			if (!(err instanceof ChangeError)) throw err;
+			errors = [err.message];
+		}
+	}
+}
+---
+
+<Layout title={`Edit ${fullName(person)}`}>
+	<div class="page-head">
+		<h1>Edit {fullName(person)}</h1>
+	</div>
+	{errors.length > 0 && <div class="notice error"><ul>{errors.map((e) => <li>{e}</li>)}</ul></div>}
+	<form method="post">
+		<PersonForm values={values} submitLabel="Save changes" cancelHref={`/people/${person.id}`} />
+	</form>
+</Layout>

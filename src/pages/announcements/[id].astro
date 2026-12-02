@@ -1,0 +1,46 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import AnnouncementForm from '../../components/AnnouncementForm.astro';
+import { isAdmin } from '../../lib/auth';
+import { parseAnnouncementForm } from '../../lib/announcements';
+import { run } from '../../lib/db';
+import { id, str } from '../../lib/forms';
+import { getAnnouncement } from '../../lib/notifications';
+
+if (!isAdmin(Astro.locals.user!.role)) return new Response('Forbidden', { status: 403 });
+const announcement = getAnnouncement(id(Astro.params.id) ?? 0);
+if (!announcement) return new Response('Not found', { status: 404 });
+
+let errors: string[] = [];
+let values = {};
+if (Astro.request.method === 'POST') {
+	const form = await Astro.request.formData();
+	if (str(form, 'action') === 'delete') {
+		run('DELETE FROM announcements WHERE id = ?', announcement.id);
+		return Astro.redirect('/notifications');
+	}
+	const parsed = parseAnnouncementForm(form);
+	values = parsed.data;
+	errors = parsed.errors;
+	if (!errors.length) {
+		const d = parsed.data;
+		run(
+			"UPDATE announcements SET title = ?, body = ?, kind = ?, event_date = ?, pinned = ?, updated_at = datetime('now') WHERE id = ?",
+			d.title, d.body, d.kind, d.event_date, d.pinned, announcement.id,
+		);
+		return Astro.redirect('/notifications');
+	}
+} else {
+	values = announcement;
+}
+---
+
+<Layout title="Edit announcement">
+	<div class="page-head"><h1>Edit announcement</h1></div>
+	{errors.length > 0 && <div class="notice error"><ul>{errors.map((e) => <li>{e}</li>)}</ul></div>}
+	<form method="post"><AnnouncementForm values={values} submitLabel="Save" /></form>
+	<form method="post" style="margin-top:1rem" data-confirm="Delete this announcement? This can't be undone.">
+		<input type="hidden" name="action" value="delete" />
+		<button class="danger" type="submit">Delete announcement</button>
+	</form>
+</Layout>

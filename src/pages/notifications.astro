@@ -1,0 +1,176 @@
+---
+import Layout from '../layouts/Layout.astro';
+import { isAdmin } from '../lib/auth';
+import { formatDate, fullName } from '../lib/people';
+import { KIND_ICONS, KIND_LABELS, feed, listAnnouncements, markSeen, seenAt, upcoming } from '../lib/notifications';
+
+const user = Astro.locals.user!;
+const admin = isAdmin(user.role);
+const since = seenAt(user);
+const announcements = listAnnouncements();
+const occasions = upcoming(30);
+const todays = occasions.filter((o) => o.daysAway === 0);
+const soon = occasions.filter((o) => o.daysAway > 0);
+const events = feed(40);
+// Work out what's new before marking everything as seen.
+markSeen(user);
+
+const FEED_ICONS = { newborn: '👶', addition: '🌱', death: '🕯️' };
+const when = (days: number) => (days === 1 ? 'Tomorrow' : `In ${days} days`);
+const occasionText = (o: (typeof occasions)[number]) =>
+	o.kind === 'birthday'
+		? `${fullName(o.person)} turns ${o.years}`
+		: `${o.years} year${o.years === 1 ? '' : 's'} since ${fullName(o.person)} passed away`;
+const posted = (s: string) => formatDate(s.slice(0, 10));
+---
+
+<Layout title="Notifications">
+	<div class="page-head">
+		<div>
+			<h1>Notifications</h1>
+			<p class="muted">Announcements, birthdays, anniversaries and what's new in the tree.</p>
+		</div>
+		{admin && <a class="button primary" href="/announcements/new">New announcement</a>}
+	</div>
+
+	{
+		todays.length > 0 && (
+			<section class="card today">
+				<h2>Today</h2>
+				<ul class="feed">
+					{todays.map((o) => (
+						<li>
+							<span class="feed-icon">{o.kind === 'birthday' ? '🎂' : '🕯️'}</span>
+							<span>
+								<a href={`/people/${o.person.id}`}>{occasionText(o)}</a>
+								{o.kind === 'birthday' && o.person.email && (
+									<div class="small"><a href={`mailto:${o.person.email}?subject=Happy birthday!`}>Send a birthday message</a></div>
+								)}
+							</span>
+						</li>
+					))}
+				</ul>
+			</section>
+		)
+	}
+
+	<section>
+		<h2>Announcements</h2>
+		{announcements.length === 0 && <p class="card muted">No announcements yet.</p>}
+		{
+			announcements.map((a) => (
+				<article class:list={['card announcement', { unread: a.updated_at > since, pinned: a.pinned }]}>
+					<div class="row" style="justify-content:space-between;align-items:flex-start">
+						<div>
+							<div class="small muted">
+								{KIND_ICONS[a.kind]} {KIND_LABELS[a.kind]}
+								{a.pinned ? ' · Pinned' : ''}
+								{a.updated_at > since && <span class="pill pending">New</span>}
+							</div>
+							<h3>{a.title}</h3>
+							{a.event_date && <div class="event-date">📅 {formatDate(a.event_date)}</div>}
+						</div>
+						{admin && <a class="small" href={`/announcements/${a.id}`}>Edit</a>}
+					</div>
+					<p class="announcement-body">{a.body}</p>
+					<div class="small muted">Posted by {a.author ?? 'an admin'} · {posted(a.created_at)}{a.updated_at !== a.created_at && ' (edited)'}</div>
+				</article>
+			))
+		}
+	</section>
+
+	<div class="grid-2" style="margin-top:1.5rem">
+		<section class="card">
+			<h2>Coming up</h2>
+			{soon.length === 0 && <p class="muted small">Nothing in the next 30 days. Birthdays show here when someone has a full date of birth.</p>}
+			<ul class="feed">
+				{soon.map((o) => (
+					<li>
+						<span class="feed-icon">{o.kind === 'birthday' ? '🎂' : '🕯️'}</span>
+						<span>
+							<a href={`/people/${o.person.id}`}>{occasionText(o)}</a>
+							<div class="small muted">{when(o.daysAway)} · {formatDate(o.date)}</div>
+						</span>
+					</li>
+				))}
+			</ul>
+		</section>
+
+		<section class="card">
+			<h2>Recent activity</h2>
+			{events.length === 0 && <p class="muted small">Nothing yet.</p>}
+			<ul class="feed">
+				{events.map((e) => (
+					<li class:list={{ unread: e.at > since }}>
+						<span class="feed-icon">{FEED_ICONS[e.kind]}</span>
+						<span>
+							{e.personId ? <a href={`/people/${e.personId}`}>{e.text}</a> : e.text}
+							<div class="small muted">{posted(e.at)}</div>
+						</span>
+					</li>
+				))}
+			</ul>
+		</section>
+	</div>
+</Layout>
+
+<style>
+	h3 {
+		margin: 0.15rem 0 0;
+		font-size: 1.1rem;
+	}
+
+	.announcement.pinned {
+		border-left: 4px solid var(--accent);
+	}
+
+	.announcement.unread {
+		box-shadow: 0 0 0 2px color-mix(in srgb, var(--warn) 35%, transparent);
+	}
+
+	.announcement-body {
+		white-space: pre-wrap;
+		margin: 0.6rem 0;
+	}
+
+	.event-date {
+		font-weight: 600;
+		color: var(--accent);
+		margin-top: 0.2rem;
+	}
+
+	.today {
+		background: var(--accent-soft);
+	}
+
+	.feed {
+		list-style: none;
+		margin: 0;
+		padding: 0;
+	}
+
+	.feed li {
+		display: flex;
+		gap: 0.6rem;
+		padding: 0.45rem 0;
+		border-bottom: 1px solid var(--border);
+	}
+
+	.feed li:last-child {
+		border-bottom: 0;
+	}
+
+	.feed li.unread {
+		font-weight: 600;
+	}
+
+	.feed-icon {
+		width: 1.4rem;
+		text-align: center;
+		flex: none;
+	}
+
+	.pill {
+		margin-left: 0.4rem;
+	}
+</style>

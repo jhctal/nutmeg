@@ -1,0 +1,127 @@
+---
+import Layout from '../layouts/Layout.astro';
+import { isAdmin } from '../lib/auth';
+import {
+	ChangeError,
+	approve,
+	cancel,
+	changesBy,
+	pendingChanges,
+	recentChanges,
+	reject,
+	updateDiff,
+	type Change,
+	type ChangeRow,
+} from '../lib/changes';
+import { id, str } from '../lib/forms';
+import { formatDate } from '../lib/people';
+
+const user = Astro.locals.user!;
+const admin = isAdmin(user.role);
+let error = '';
+
+if (Astro.request.method === 'POST') {
+	const form = await Astro.request.formData();
+	const changeId = id(form.get('id'));
+	const action = str(form, 'action');
+	try {
+		if (changeId && admin && action === 'approve') approve(changeId, user);
+		else if (changeId && admin && action === 'reject') reject(changeId, user, str(form, 'note') || null);
+		else if (changeId && action === 'cancel') cancel(changeId, user);
+		return Astro.redirect('/changes');
+	} catch (err) {
+		if (!(err instanceof ChangeError)) throw err;
+		error = err.message;
+	}
+}
+
+const pending = admin ? pendingChanges() : [];
+const history = admin ? recentChanges() : changesBy(user.id);
+const diffOf = (row: ChangeRow) => updateDiff(JSON.parse(row.payload) as Change);
+const show = (v: unknown) => (v === null || v === undefined || v === '' ? '—' : v === 1 ? 'Yes' : v === 0 ? 'No' : String(v));
+const when = (s: string | null) => (s ? formatDate(s.slice(0, 10)) : '');
+---
+
+<Layout title={admin ? 'Approvals' : 'My changes'}>
+	<div class="page-head">
+		<div>
+			<h1>{admin ? 'Approvals' : 'My changes'}</h1>
+			<p class="muted">
+				{admin ? 'Changes from members wait here until you approve them.' : 'Your edits appear in the tree once an admin approves them.'}
+			</p>
+		</div>
+	</div>
+	{error && <div class="notice error">{error}</div>}
+
+	{
+		admin && (
+			<section>
+				<h2>Waiting for review ({pending.length})</h2>
+				{pending.length === 0 && <p class="muted card">Nothing to review. 🎉</p>}
+				{pending.map((c) => (
+					<div class="card">
+						<div class="row" style="justify-content:space-between;align-items:flex-start">
+							<div>
+								<strong>{c.summary}</strong>
+								<div class="muted small">
+									by {c.user_name ?? 'deleted user'} · {when(c.created_at)}
+								</div>
+							</div>
+						</div>
+						{diffOf(c).length > 0 && (
+							<div class="table-wrap" style="margin-top:0.75rem">
+								<table class="small">
+									<thead><tr><th>Field</th><th>Was</th><th>Now</th></tr></thead>
+									<tbody>
+										{diffOf(c).map((d) => (
+											<tr><td>{d.label}</td><td class="muted">{show(d.from)}</td><td>{show(d.to)}</td></tr>
+										))}
+									</tbody>
+								</table>
+							</div>
+						)}
+						<form method="post" class="row" style="margin-top:0.75rem">
+							<input type="hidden" name="id" value={c.id} />
+							<button class="primary" name="action" value="approve">Approve</button>
+							<input type="text" name="note" placeholder="Reason (optional, shown if rejected)" style="flex:1;min-width:180px" />
+							<button class="danger" name="action" value="reject">Reject</button>
+						</form>
+					</div>
+				))}
+			</section>
+		)
+	}
+
+	<section style="margin-top:2rem">
+		<h2>{admin ? 'Recent activity' : 'History'}</h2>
+		<div class="card table-wrap">
+			<table>
+				<thead>
+					<tr><th>Change</th>{admin && <th>By</th>}<th>Status</th><th>Date</th></tr>
+				</thead>
+				<tbody>
+					{history.map((c) => (
+						<tr>
+							<td>
+								{c.summary}
+								{c.review_note && <div class="muted small">Note: {c.review_note}</div>}
+							</td>
+							{admin && <td>{c.user_name ?? '—'}</td>}
+							<td><span class:list={['pill', c.status]}>{c.status}</span></td>
+							<td class="small">
+								{when(c.reviewed_at ?? c.created_at)}
+								{c.status === 'pending' && c.user_id === user.id && (
+									<form method="post" class="inline">
+										<input type="hidden" name="id" value={c.id} />
+										<button class="link-button danger" name="action" value="cancel"> Cancel</button>
+									</form>
+								)}
+							</td>
+						</tr>
+					))}
+					{history.length === 0 && <tr><td colspan="4" class="muted">No changes yet.</td></tr>}
+				</tbody>
+			</table>
+		</div>
+	</section>
+</Layout>

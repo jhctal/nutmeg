@@ -1,0 +1,319 @@
+---
+import Layout from '../../../layouts/Layout.astro';
+import Done from '../../../components/Done.astro';
+import PersonSelect from '../../../components/PersonSelect.astro';
+import { ChangeError, submit, type Change } from '../../../lib/changes';
+import { isAdmin } from '../../../lib/auth';
+import { all } from '../../../lib/db';
+import { id, str } from '../../../lib/forms';
+import {
+	PARTNER_LABELS,
+	ageText,
+	formatDate,
+	fullName,
+	getChildren,
+	getParents,
+	getPartners,
+	getPerson,
+	getSiblings,
+	lifespan,
+	listPeople,
+	treeData,
+	type PartnerStatus,
+} from '../../../lib/people';
+import { makeRelationshipFinder } from '../../../lib/relationship';
+
+const personId = id(Astro.params.id);
+const person = personId ? getPerson(personId) : null;
+if (!person) return new Response('Not found', { status: 404 });
+
+const user = Astro.locals.user!;
+let error = '';
+
+if (Astro.request.method === 'POST') {
+	const form = await Astro.request.formData();
+	const other = id(form.get('other'));
+	const status = str(form, 'status') as PartnerStatus;
+	let change: Change | null = null;
+	switch (str(form, 'action')) {
+		case 'add-parent':
+			if (other) change = { type: 'parent.add', parentId: other, childId: person.id };
+			break;
+		case 'add-child':
+			if (other) change = { type: 'parent.add', parentId: person.id, childId: other };
+			break;
+		case 'add-partner':
+			if (other) change = { type: 'partner.add', aId: person.id, bId: other, status: status in PARTNER_LABELS ? status : 'married' };
+			break;
+		case 'remove-parent':
+			if (other) change = { type: 'parent.remove', parentId: other, childId: person.id };
+			break;
+		case 'remove-child':
+			if (other) change = { type: 'parent.remove', parentId: person.id, childId: other };
+			break;
+		case 'update-partner': {
+			const current = other ? getPartners(person.id).find((p) => p.id === other) : undefined;
+			if (current && status in PARTNER_LABELS && status !== current.status) {
+				change = { type: 'partner.update', aId: person.id, bId: current.id, status, before: current.status };
+			} else if (current) {
+				return Astro.redirect(`/people/${person.id}`);
+			}
+			break;
+		}
+		case 'remove-partner':
+			if (other) change = { type: 'partner.remove', aId: person.id, bId: other };
+			break;
+		case 'delete':
+			change = { type: 'person.delete', id: person.id, name: fullName(person) };
+			break;
+	}
+	if (change) {
+		try {
+			const result = submit(user, change);
+			if (change.type === 'person.delete' && result.applied) return Astro.redirect('/people?done=deleted');
+			return Astro.redirect(`/people/${person.id}?done=${result.applied ? 'applied' : 'pending'}`);
+		} catch (err) {
+			if (!(err instanceof ChangeError)) throw err;
+			error = err.message;
+		}
+	} else {
+		error = 'Please choose a person.';
+	}
+}
+
+const parents = getParents(person.id);
+const children = getChildren(person.id);
+const partners = getPartners(person.id);
+const siblings = getSiblings(person.id);
+const everyone = listPeople();
+const age = ageText(person);
+const linkedUsers = all<{ name: string }>(
+	'SELECT name FROM users WHERE person_id = ?',
+	person.id,
+);
+
+const details: [string, string | null][] = [
+	['Full name', fullName(person)],
+	['Nickname', person.nickname],
+	['Birth surname', person.birth_family_name],
+	['Born', [formatDate(person.birth_date), person.birth_place].filter(Boolean).join(', ') || null],
+	['Died', person.deceased ? [formatDate(person.death_date) || 'Date unknown', person.death_place].filter(Boolean).join(', ') : null],
+	['Age', age || null],
+	['Sex', person.sex ? person.sex[0].toUpperCase() + person.sex.slice(1) : null],
+	['Email', person.email],
+	['Phone', person.phone],
+];
+let relation: { label: string; detail?: string } | null = null;
+if (user.personId && user.personId !== person.id) {
+	const tree = treeData(null);
+	relation = makeRelationshipFinder({
+		parents: tree.parents,
+		partners: tree.partners,
+		sex: Object.fromEntries(tree.people.map((p) => [p.id, p.sex])),
+		names: Object.fromEntries(tree.people.map((p) => [p.id, p.name])),
+	})(user.personId, person.id);
+}
+const siblingLink =
+	parents.length > 0
+		? `/people/new?relation=child&of=${parents[0].id}${parents[1] ? `&other=${parents[1].id}` : ''}`
+		: null;
+---
+
+<Layout title={fullName(person)}>
+	<div class="page-head">
+		<div>
+			<p class="small" style="margin:0"><a href={`/?focus=${person.id}`}>← Show in tree</a></p>
+			<h1><span class:list={['sex-dot', person.sex]} />{fullName(person)}</h1>
+			<p class="muted" style="margin:0">
+				{person.nickname && <>“{person.nickname}” · </>}
+				{lifespan(person) || 'Dates unknown'}
+				{person.deceased ? ' · Deceased' : ''}
+				{linkedUsers.length > 0 && <> · Member: {linkedUsers.map((u) => u.name).join(', ')}</>}
+			</p>
+			{user.personId === person.id && <p class="relation">This is you</p>}
+			{relation && (
+				<p class="relation">
+					Your <strong>{relation.label}</strong>
+					{relation.detail && <span class="muted small"> · {relation.detail}</span>}
+				</p>
+			)}
+			{!user.personId && <p class="small muted" style="margin:0.4rem 0 0"><a href="/account">Link yourself</a> to see how you're related.</p>}
+		</div>
+		<div class="row">
+			<a class="button primary" href={`/people/${person.id}/edit`}>Edit details</a>
+		</div>
+	</div>
+
+	<Done />
+	{error && <div class="notice error">{error}</div>}
+
+	<div class="grid-2">
+		<div class="card">
+			<h2>Details</h2>
+			<dl class="details">
+				{
+					details
+						.filter(([, value]) => value)
+						.map(([label, value]) => (
+							<>
+								<dt>{label}</dt>
+								<dd>{label === 'Email' ? <a href={`mailto:${value}`}>{value}</a> : value}</dd>
+							</>
+						))
+				}
+			</dl>
+			{person.notes && (
+				<>
+					<h2 style="margin-top:1.25rem">Notes</h2>
+					<p style="white-space:pre-wrap;margin:0">{person.notes}</p>
+				</>
+			)}
+		</div>
+
+		<div>
+			<div class="card">
+				<div class="row" style="justify-content:space-between">
+					<h2>Parents</h2>
+					{parents.length < 2 && <a class="small" href={`/people/new?relation=parent&of=${person.id}`}>+ Add parent</a>}
+				</div>
+				<ul class="people-list">
+					{parents.map((p) => (
+						<li>
+							<a href={`/people/${p.id}`}>{fullName(p)}</a>
+							<form method="post" class="inline" data-confirm={`Remove ${fullName(p)} as a parent?`} data-confirm-button="Unlink">
+								<input type="hidden" name="action" value="remove-parent" />
+								<input type="hidden" name="other" value={p.id} />
+								<button class="link-button danger small" type="submit">Unlink</button>
+							</form>
+						</li>
+					))}
+					{parents.length === 0 && <li class="muted small">No parents recorded.</li>}
+				</ul>
+				{parents.length < 2 && (
+					<details class="add-existing" style="margin-top:0.6rem">
+						<summary>Link someone already in the tree</summary>
+						<form method="post" class="row">
+							<input type="hidden" name="action" value="add-parent" />
+							<div style="flex:1;min-width:180px"><PersonSelect name="other" people={everyone} exclude={[person.id, ...parents.map((p) => p.id)]} /></div>
+							<button type="submit">Link as parent</button>
+						</form>
+					</details>
+				)}
+			</div>
+
+			<div class="card">
+				<div class="row" style="justify-content:space-between">
+					<h2>Partners</h2>
+					<a class="small" href={`/people/new?relation=partner&of=${person.id}`}>+ Add new partner</a>
+				</div>
+				<ul class="people-list">
+					{partners.map((p) => (
+						<li>
+							<span class="row">
+								<a href={`/people/${p.id}`}>{fullName(p)}</a>
+								<form method="post" class="inline">
+									<input type="hidden" name="action" value="update-partner" />
+									<input type="hidden" name="other" value={p.id} />
+									<select name="status" class="status-select" aria-label="Relationship status" onchange="this.form.submit()">
+										{Object.entries(PARTNER_LABELS).map(([value, label]) => <option value={value} selected={value === p.status}>{label}</option>)}
+									</select>
+								</form>
+							</span>
+							<form method="post" class="inline" data-confirm={`Unlink ${fullName(p)} as a partner?`} data-confirm-button="Unlink">
+								<input type="hidden" name="action" value="remove-partner" />
+								<input type="hidden" name="other" value={p.id} />
+								<button class="link-button danger small" type="submit">Unlink</button>
+							</form>
+						</li>
+					))}
+					{partners.length === 0 && <li class="muted small">No partners recorded.</li>}
+				</ul>
+				<details class="add-existing" style="margin-top:0.6rem">
+					<summary>Link someone already in the tree</summary>
+					<form method="post" class="stack">
+						<input type="hidden" name="action" value="add-partner" />
+						<PersonSelect name="other" people={everyone} exclude={[person.id, ...partners.map((p) => p.id)]} />
+						<div class="row">
+							<select name="status" style="width:auto">
+								{Object.entries(PARTNER_LABELS).map(([value, label]) => <option value={value}>{label}</option>)}
+							</select>
+							<button type="submit">Link as partner</button>
+						</div>
+					</form>
+				</details>
+			</div>
+
+			<div class="card">
+				<div class="row" style="justify-content:space-between">
+					<h2>Children</h2>
+					<a class="small" href={`/people/new?relation=child&of=${person.id}`}>+ Add child</a>
+				</div>
+				<ul class="people-list">
+					{children.map((p) => (
+						<li>
+							<span><a href={`/people/${p.id}`}>{fullName(p)}</a> <span class="muted small">{lifespan(p)}</span></span>
+							<form method="post" class="inline" data-confirm={`Unlink ${fullName(p)} as a child?`} data-confirm-button="Unlink">
+								<input type="hidden" name="action" value="remove-child" />
+								<input type="hidden" name="other" value={p.id} />
+								<button class="link-button danger small" type="submit">Unlink</button>
+							</form>
+						</li>
+					))}
+					{children.length === 0 && <li class="muted small">No children recorded.</li>}
+				</ul>
+				<details class="add-existing" style="margin-top:0.6rem">
+					<summary>Link someone already in the tree</summary>
+					<form method="post" class="row">
+						<input type="hidden" name="action" value="add-child" />
+						<div style="flex:1;min-width:180px"><PersonSelect name="other" people={everyone} exclude={[person.id, ...children.map((p) => p.id)]} /></div>
+						<button type="submit">Link as child</button>
+					</form>
+				</details>
+			</div>
+
+			{(siblings.length > 0 || siblingLink) && (
+				<div class="card">
+					<div class="row" style="justify-content:space-between">
+						<h2>Siblings</h2>
+						{siblingLink && <a class="small" href={siblingLink}>+ Add new sibling</a>}
+					</div>
+					<ul class="people-list">
+						{siblings.map((p) => (
+							<li><a href={`/people/${p.id}`}>{fullName(p)}</a> <span class="muted small">{lifespan(p)}</span></li>
+						))}
+						{siblings.length === 0 && <li class="muted small">No siblings recorded.</li>}
+					</ul>
+				</div>
+			)}
+		</div>
+	</div>
+
+	{
+		isAdmin(user.role) && (
+			<form method="post" data-confirm={`Remove ${fullName(person)} and all their relationships from the tree? This can't be undone.`} data-confirm-button="Remove" style="margin-top:1rem">
+				<input type="hidden" name="action" value="delete" />
+				<button class="danger" type="submit">Remove from tree</button>
+			</form>
+		)
+	}
+</Layout>
+
+<style>
+	.relation {
+		display: inline-block;
+		margin: 0.5rem 0 0;
+		padding: 0.3rem 0.7rem;
+		border-radius: 8px;
+		background: var(--accent-soft);
+	}
+
+	.relation strong {
+		color: var(--accent);
+	}
+
+	.status-select {
+		width: auto;
+		padding: 0.1rem 0.4rem;
+		font-size: 0.8rem;
+	}
+</style>

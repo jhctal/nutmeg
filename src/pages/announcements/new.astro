@@ -1,0 +1,32 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import AnnouncementForm from '../../components/AnnouncementForm.astro';
+import { isAdmin } from '../../lib/auth';
+import { parseAnnouncementForm } from '../../lib/announcements';
+import { run } from '../../lib/db';
+
+const user = Astro.locals.user!;
+if (!isAdmin(user.role)) return new Response('Forbidden', { status: 403 });
+
+let errors: string[] = [];
+let values = {};
+if (Astro.request.method === 'POST') {
+	const parsed = parseAnnouncementForm(await Astro.request.formData());
+	values = parsed.data;
+	errors = parsed.errors;
+	if (!errors.length) {
+		const d = parsed.data;
+		run(
+			'INSERT INTO announcements (title, body, kind, event_date, pinned, created_by) VALUES (?, ?, ?, ?, ?, ?)',
+			d.title, d.body, d.kind, d.event_date, d.pinned, user.id,
+		);
+		return Astro.redirect('/notifications');
+	}
+}
+---
+
+<Layout title="New announcement">
+	<div class="page-head"><h1>New announcement</h1></div>
+	{errors.length > 0 && <div class="notice error"><ul>{errors.map((e) => <li>{e}</li>)}</ul></div>}
+	<form method="post"><AnnouncementForm values={values} submitLabel="Post announcement" /></form>
+</Layout>

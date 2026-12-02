@@ -1,0 +1,232 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import PersonForm from '../../components/PersonForm.astro';
+import PersonSelect from '../../components/PersonSelect.astro';
+import { ChangeError, submit, type Change, type Relation } from '../../lib/changes';
+import { tx } from '../../lib/db';
+import { id } from '../../lib/forms';
+import {
+	fullName,
+	getChildren,
+	getParents,
+	getPartners,
+	getPerson,
+	lifespan,
+	likelyChildren,
+	likelyParents,
+	listPeople,
+	parsePersonForm,
+	type PersonFields,
+} from '../../lib/people';
+
+const params = Astro.url.searchParams;
+const relationParam = params.get('relation');
+const relation: Relation | null =
+	relationParam === 'parent' || relationParam === 'child' || relationParam === 'partner' ? relationParam : null;
+const of = relation ? getPerson(id(params.get('of')) ?? 0) : null;
+if (relation && !of) return Astro.redirect('/people/new');
+// After the first person, everyone joins the tree through a relative.
+if (!relation && listPeople().length > 0) return Astro.redirect('/people');
+
+// When adding a child, offer the person's partners as the other parent.
+const partners = of && relation === 'child' ? getPartners(of.id) : [];
+const otherParam = id(params.get('other'));
+
+// People already in the tree who are likely the relative being added.
+const suggestions = of && relation === 'child' ? likelyChildren(of.id) : of && relation === 'parent' ? likelyParents(of.id) : [];
+const linkable = of && (relation === 'child' || (relation === 'parent' && getParents(of.id).length < 2));
+const alreadyLinked = of ? [of.id, ...(relation === 'child' ? getChildren(of.id) : getParents(of.id)).map((p) => p.id)] : [];
+
+let errors: string[] = [];
+let linkError = '';
+let values: Partial<PersonFields> = {};
+// Pre-fill the surname for children; it's usually right and easy to change.
+if (relation === 'child' && of?.family_name) values.family_name = of.family_name;
+
+if (Astro.request.method === 'POST') {
+	const form = await Astro.request.formData();
+	const user = Astro.locals.user!;
+
+	if (form.get('action') === 'link' && of && linkable) {
+		// Link people already in the tree, all or none.
+		const ids = [...new Set(form.getAll('existing').map((v) => id(v)).filter((v): v is number => !!v))];
+		if (!ids.length) linkError = 'Choose at least one person.';
+		else {
+			try {
+				const applied = tx(() =>
+					ids.map((other) =>
+						submit(user, relation === 'child'
+							? { type: 'parent.add', parentId: of.id, childId: other }
+							: { type: 'parent.add', parentId: other, childId: of.id }).applied,
+					),
+				);
+				return Astro.redirect(`/people/${of.id}?done=${applied.every(Boolean) ? 'applied' : 'pending'}`);
+			} catch (err) {
+				if (!(err instanceof ChangeError)) throw err;
+				linkError = err.message;
+			}
+		}
+	} else {
+		const parsed = parsePersonForm(form);
+		values = parsed.data;
+		errors = parsed.errors;
+		if (!errors.length) {
+			const other = id(form.get('other_parent'));
+			const change: Change = {
+				type: 'person.create',
+				person: parsed.data,
+				link: of && relation
+					? { relation, personId: of.id, otherParentId: relation === 'child' && partners.some((p) => p.id === other) ? other! : undefined }
+					: undefined,
+			};
+			try {
+				const result = submit(user, change);
+				if (result.applied) return Astro.redirect(`/people/${result.personId}?done=applied`);
+				return Astro.redirect(of ? `/people/${of.id}?done=pending` : '/people?done=pending');
+			} catch (err) {
+				if (!(err instanceof ChangeError)) throw err;
+				errors = [err.message];
+			}
+		}
+	}
+}
+
+const heading = of && relation ? `Add ${relation} of ${fullName(of)}` : 'Add person';
+---
+
+<Layout title={heading}>
+	<div class="page-head">
+		<div>
+			<h1>{heading}</h1>
+			{relation === 'parent' && <p class="muted">Use this to grow the tree upwards with someone's mother or father.</p>}
+		</div>
+	</div>
+
+	{
+		linkable && of && (
+			<form method="post" class="card">
+				<input type="hidden" name="action" value="link" />
+				<h2>Already in the tree?</h2>
+				{linkError && <div class="notice error">{linkError}</div>}
+				{suggestions.length > 0 && (
+					<fieldset class="pick-list">
+						<legend class="muted small">
+							{relation === 'child' ? `Probably ${fullName(of)}'s children too. Tick everyone who is:` : `Could be ${fullName(of)}'s other parent:`}
+						</legend>
+						{relation === 'child' && suggestions.length > 1 && (
+							<label class="select-all">
+								<input type="checkbox" /> Select all
+							</label>
+						)}
+						{suggestions.map(({ person, reason }) => (
+							<label>
+								<input type={relation === 'child' ? 'checkbox' : 'radio'} name="existing" value={person.id} />
+								<span>
+									{fullName(person)} {lifespan(person) && <span class="muted small">{lifespan(person)}</span>}
+									<span class="muted small pick-reason">{reason}</span>
+								</span>
+							</label>
+						))}
+					</fieldset>
+				)}
+				<div class="field">
+					<label for="existing">{suggestions.length ? 'Or someone else in the tree' : 'Choose someone in the tree'}</label>
+					<PersonSelect name="existing" id="existing" people={listPeople()} exclude={alreadyLinked} required={false} />
+				</div>
+				<button type="submit" class="primary">Link as {relation}{relation === 'child' && suggestions.length > 1 ? 'ren' : ''}</button>
+			</form>
+		)
+	}
+
+	{errors.length > 0 && <div class="notice error"><ul>{errors.map((e) => <li>{e}</li>)}</ul></div>}
+	{linkable && <h2 class="new-heading">Or add someone new</h2>}
+	<form method="post">
+		{
+			partners.length > 0 && (
+				<div class="card">
+					<div class="field" style="margin:0">
+						<label for="other_parent">Other parent</label>
+						<select id="other_parent" name="other_parent">
+							<option value="">Unknown / not in tree</option>
+							{partners.map((p, i) => (
+								<option value={p.id} selected={otherParam ? otherParam === p.id : i === 0}>
+									{fullName(p)}
+								</option>
+							))}
+						</select>
+					</div>
+				</div>
+			)
+		}
+		<PersonForm values={values} submitLabel="Add" cancelHref={of ? `/people/${of.id}` : '/people'} />
+	</form>
+</Layout>
+
+<script>
+	// "Select all" ticks every suggestion, and shows a dash when only some are ticked.
+	for (const all of document.querySelectorAll<HTMLInputElement>('.select-all input')) {
+		const boxes = [...all.closest('fieldset')!.querySelectorAll<HTMLInputElement>('input[name=existing]')];
+		all.addEventListener('change', () => boxes.forEach((b) => (b.checked = all.checked)));
+		const sync = () => {
+			const ticked = boxes.filter((b) => b.checked).length;
+			all.checked = ticked === boxes.length;
+			all.indeterminate = ticked > 0 && ticked < boxes.length;
+		};
+		boxes.forEach((b) => b.addEventListener('change', sync));
+		sync();
+	}
+</script>
+
+<style>
+	.pick-list {
+		border: 0;
+		padding: 0;
+		margin: 0 0 1rem;
+		display: grid;
+		gap: 0.25rem;
+	}
+
+	.pick-list legend {
+		padding: 0;
+		margin-bottom: 0.5rem;
+	}
+
+	.pick-list label {
+		display: flex;
+		align-items: flex-start;
+		gap: 0.6rem;
+		padding: 0.5rem 0.6rem;
+		border: 1px solid var(--border);
+		border-radius: 8px;
+		font-weight: 500;
+		cursor: pointer;
+	}
+
+	.pick-list label:has(input:checked) {
+		border-color: var(--accent);
+		background: var(--accent-soft);
+	}
+
+	.pick-list input {
+		width: auto;
+		margin-top: 0.2rem;
+	}
+
+	.pick-list label.select-all {
+		border-style: dashed;
+		font-weight: 600;
+	}
+
+	.pick-list label.select-all:has(input:checked) {
+		border-style: solid;
+	}
+
+	.pick-reason {
+		display: block;
+		font-weight: 400;
+	}
+
+	.new-heading {
+		margin: 1.5rem 0 0.75rem;
+	}
+</style>

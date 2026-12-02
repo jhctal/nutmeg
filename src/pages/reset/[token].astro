@@ -1,0 +1,53 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import { endAllSessions, findLink, hashPassword, passwordProblem, startSession, useLink } from '../../lib/auth';
+import { run, tx } from '../../lib/db';
+
+const token = Astro.params.token!;
+const link = findLink('reset', token);
+let error = '';
+
+if (link?.userId && Astro.request.method === 'POST') {
+	const form = await Astro.request.formData();
+	const password = String(form.get('password') ?? '');
+	error = passwordProblem(password, String(form.get('confirm') ?? '')) ?? '';
+	if (!error) {
+		const userId = link.userId;
+		tx(() => {
+			useLink(token);
+			run('UPDATE users SET password_hash = ? WHERE id = ?', hashPassword(password), userId);
+			endAllSessions(userId);
+		});
+		startSession(Astro.cookies, userId);
+		return Astro.redirect('/');
+	}
+}
+---
+
+<Layout title="Reset password" narrow>
+	{
+		link ? (
+			<>
+				<h1>Choose a new password</h1>
+				{error && <div class="notice error">{error}</div>}
+				<form method="post" class="card">
+					<div class="field">
+						<label for="password">New password</label>
+						<input id="password" name="password" type="password" required minlength="8" autocomplete="new-password" autofocus />
+					</div>
+					<div class="field">
+						<label for="confirm">Confirm password</label>
+						<input id="confirm" name="confirm" type="password" required minlength="8" autocomplete="new-password" />
+					</div>
+					<button class="primary" type="submit">Save password</button>
+				</form>
+			</>
+		) : (
+			<>
+				<h1>Link expired</h1>
+				<p class="muted">This reset link has already been used or has expired. Ask an admin for a new one.</p>
+				<a class="button" href="/login">Go to sign in</a>
+			</>
+		)
+	}
+</Layout>

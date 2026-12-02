@@ -1,0 +1,8 @@
+---
+// Shows the outcome of a change after redirecting back with ?done=...
+const done = Astro.url.searchParams.get('done');
+---
+
+{done === 'applied' && <div class="notice">Saved.</div>}
+{done === 'pending' && <div class="notice warn">Sent for approval. An admin will review it before it appears in the tree.</div>}
+{done === 'deleted' && <div class="notice">Removed from the tree.</div>}

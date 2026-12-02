@@ -1,0 +1,108 @@
+---
+import type { PersonFields } from '../lib/people';
+
+interface Props {
+	values?: Partial<PersonFields>;
+	submitLabel: string;
+	cancelHref: string;
+}
+
+const { values = {}, submitLabel, cancelHref } = Astro.props;
+const v = (key: keyof PersonFields) => (values[key] ?? '') as string;
+---
+
+<div class="card">
+	<fieldset>
+		<legend>Name</legend>
+		<div class="grid-2">
+			<div class="field">
+				<label for="given_names">First &amp; middle names</label>
+				<input id="given_names" name="given_names" type="text" required value={v('given_names')} />
+			</div>
+			<div class="field">
+				<label for="family_name">Surname</label>
+				<input id="family_name" name="family_name" type="text" value={v('family_name')} />
+			</div>
+			<div class="field">
+				<label for="nickname">Nickname <span class="hint">(what people call them)</span></label>
+				<input id="nickname" name="nickname" type="text" value={v('nickname')} />
+			</div>
+			<div class="field">
+				<label for="birth_family_name">Birth surname <span class="hint">(if different, e.g. maiden name)</span></label>
+				<input id="birth_family_name" name="birth_family_name" type="text" value={v('birth_family_name')} />
+			</div>
+			<div class="field" role="radiogroup" aria-labelledby="sex-label">
+				<span class="label" id="sex-label">Sex</span>
+				<div class="radio-row">
+					<label><input type="radio" name="sex" value="male" checked={values.sex === 'male'} /> Male</label>
+					<label><input type="radio" name="sex" value="female" checked={values.sex === 'female'} /> Female</label>
+					{/* Keep a value set before these were radios, so saving doesn't drop it. */}
+					{values.sex === 'other' && <label><input type="radio" name="sex" value="other" checked /> Other</label>}
+				</div>
+			</div>
+		</div>
+	</fieldset>
+</div>
+
+<div class="card">
+	<fieldset>
+		<legend>Life</legend>
+		<p class="hint" style="margin-top:-0.4rem">Dates can be partial if you only know the year or month: 1923, 1923-05 or 1923-05-14.</p>
+		<div class="grid-2">
+			<div class="field">
+				<label for="birth_date">Date of birth</label>
+				<input id="birth_date" name="birth_date" type="text" inputmode="numeric" placeholder="YYYY-MM-DD" pattern="\d{4}(-\d{2}(-\d{2})?)?" value={v('birth_date')} />
+			</div>
+			<div class="field">
+				<label for="birth_place">Place of birth</label>
+				<input id="birth_place" name="birth_place" type="text" value={v('birth_place')} />
+			</div>
+		</div>
+		<div class="field">
+			<label class="check"><input type="checkbox" name="deceased" value="1" checked={!!values.deceased} id="deceased" /> Deceased</label>
+		</div>
+		<div class="grid-2" id="death-fields">
+			<div class="field">
+				<label for="death_date">Date of death</label>
+				<input id="death_date" name="death_date" type="text" inputmode="numeric" placeholder="YYYY-MM-DD" pattern="\d{4}(-\d{2}(-\d{2})?)?" value={v('death_date')} />
+			</div>
+			<div class="field">
+				<label for="death_place">Place of death</label>
+				<input id="death_place" name="death_place" type="text" value={v('death_place')} />
+			</div>
+		</div>
+	</fieldset>
+</div>
+
+<div class="card">
+	<fieldset>
+		<legend>Contact &amp; notes</legend>
+		<div class="grid-2">
+			<div class="field">
+				<label for="email">Email</label>
+				<input id="email" name="email" type="email" value={v('email')} />
+			</div>
+			<div class="field">
+				<label for="phone">Phone</label>
+				<input id="phone" name="phone" type="tel" value={v('phone')} />
+			</div>
+		</div>
+		<div class="field">
+			<label for="notes">Notes <span class="hint">(stories, occupation, where they lived…)</span></label>
+			<textarea id="notes" name="notes" maxlength="5000">{v('notes')}</textarea>
+		</div>
+	</fieldset>
+</div>
+
+<div class="row">
+	<button class="primary" type="submit">{submitLabel}</button>
+	<a class="button" href={cancelHref}>Cancel</a>
+</div>
+
+<script>
+	const box = document.getElementById('deceased') as HTMLInputElement;
+	const fields = document.getElementById('death-fields')!;
+	const sync = () => (fields.hidden = !box.checked);
+	box.addEventListener('change', sync);
+	sync();
+</script>

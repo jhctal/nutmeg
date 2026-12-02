@@ -1,11 +1,562 @@
 ---
-import Welcome from '../components/Welcome.astro';
 import Layout from '../layouts/Layout.astro';
+import Done from '../components/Done.astro';
+import { isAdmin } from '../lib/auth';
+import { getSetting } from '../lib/db';
+import { id } from '../lib/forms';
+import { fullName, treeData } from '../lib/people';
+import { KIND_ICONS, pinnedAnnouncements, upcoming } from '../lib/notifications';
+import { ordinal } from '../lib/relationship';
 
-// Welcome to Astro! Wondering what to do next? Check out the Astro documentation at https://docs.astro.build
-// Don't want to use any of this? Delete everything in this file, the `assets`, `components`, and `layouts` directories, and start fresh.
+const user = Astro.locals.user!;
+const focus = id(Astro.url.searchParams.get('focus'));
+const homeId = Number(getSetting('home_person')) || null;
+const data = treeData(homeId);
+const startId = focus ?? user.personId ?? homeId;
+// Escape "<" so names can't close the script tag.
+const json = JSON.stringify({ data, startId, openPanel: !!focus, meId: user.personId, canDelete: isAdmin(user.role) }).replace(/</g, '\\u003c');
+const pinned = pinnedAnnouncements();
+const todays = upcoming(0);
 ---
 
-<Layout>
-	<Welcome />
+<Layout title="Tree" full>
+	{
+		data.people.length === 0 ? (
+			<div class="main" style="text-align:center;padding-top:15vh">
+				<Done />
+				<h1>Start your family tree</h1>
+				<p class="muted">Add the first person, such as your great-grandmother. You can add parents above anyone later.</p>
+				<a class="button primary" href="/people/new">Add the first person</a>
+			</div>
+		) : (
+			<div class="tree" id="tree">
+				<svg class="tree-canvas" role="img" aria-label="Family tree" />
+				<div class="tree-toolbar">
+					<div class="tree-search">
+						<input type="search" placeholder="Find someone…" aria-label="Find someone" />
+						<ul hidden />
+					</div>
+					<div class="tree-controls">
+						<div class="tree-zoom" role="group" aria-label="Tree view">
+							<button type="button" data-mode="radial" aria-pressed="true" title="Everyone, with the oldest generation in the middle">
+								Circle
+							</button>
+							<button type="button" data-mode="focus" aria-pressed="false" title="One person with their ancestors and descendants">
+								Focused
+							</button>
+							<button type="button" data-mode="family" aria-pressed="false" title="Everyone in the tree">
+								Whole family
+							</button>
+						</div>
+						<div class="tree-zoom">
+							<button type="button" data-zoom="in" aria-label="Zoom in">+</button>
+							<button type="button" data-zoom="out" aria-label="Zoom out">−</button>
+							<button type="button" data-zoom="fit" aria-label="Fit to screen">Fit</button>
+						</div>
+					</div>
+				</div>
+				<div class="tree-nav tree-zoom" hidden>
+					<button type="button" data-nav="back" hidden>← Back</button>
+					<button type="button" data-nav="home" hidden>Me</button>
+				</div>
+				<div class="tree-done">
+					<Done />
+					{pinned.map((a) => (
+						<div class="notice tree-banner" data-dismiss={`ann-${a.id}-${a.updated_at}`}>
+							<a href="/notifications">{KIND_ICONS[a.kind]} <strong>{a.title}</strong></a>
+							<button type="button" class="link-button" aria-label="Dismiss">×</button>
+						</div>
+					))}
+					{todays.map((o) => (
+						<div class="notice tree-banner" data-dismiss={`today-${o.kind}-${o.person.id}-${o.date}`}>
+							<a href={`/?focus=${o.person.id}`}>
+								{o.kind === 'birthday'
+									? `🎂 It's ${fullName(o.person)}'s ${ordinal(o.years)} birthday today`
+									: `🕯️ ${o.years} year${o.years === 1 ? '' : 's'} ago today, ${fullName(o.person)} passed away`}
+							</a>
+							<button type="button" class="link-button" aria-label="Dismiss">×</button>
+						</div>
+					))}
+				</div>
+				<aside class="tree-panel card" hidden />
+				<script type="application/json" id="tree-data" set:html={json} />
+			</div>
+		)
+	}
 </Layout>
+
+<script>
+	import { mountTree } from '../scripts/tree';
+	const root = document.getElementById('tree');
+	const raw = document.getElementById('tree-data');
+	if (root && raw) {
+		const { data, startId, openPanel, meId, canDelete } = JSON.parse(raw.textContent!);
+		mountTree(root, data, startId, openPanel, meId, canDelete);
+	}
+
+	// Dismissed banners stay hidden in this browser only.
+	const dismissed = (() => {
+		try {
+			return new Set<string>(JSON.parse(localStorage.getItem('dismissed') ?? '[]'));
+		} catch {
+			return new Set<string>();
+		}
+	})();
+	for (const banner of document.querySelectorAll<HTMLElement>('[data-dismiss]')) {
+		const key = banner.dataset.dismiss!;
+		if (dismissed.has(key)) banner.remove();
+		banner.querySelector('button')?.addEventListener('click', () => {
+			banner.remove();
+			dismissed.add(key);
+			try {
+				localStorage.setItem('dismissed', JSON.stringify([...dismissed].slice(-100)));
+			} catch {}
+		});
+	}
+</script>
+
+<style is:global>
+	.tree {
+		position: absolute;
+		inset: 0;
+		overflow: hidden;
+		background:
+			radial-gradient(circle, color-mix(in srgb, var(--line) 35%, transparent) 1px, transparent 1px) 0 0 / 22px 22px,
+			var(--bg);
+	}
+
+	.tree-canvas {
+		width: 100%;
+		height: 100%;
+		display: block;
+		cursor: grab;
+		touch-action: none;
+	}
+
+	.tree-canvas:active {
+		cursor: grabbing;
+	}
+
+	.tree .edge {
+		fill: none;
+		stroke: var(--line);
+		stroke-width: 1.6;
+	}
+
+	.tree .edge.ended {
+		stroke-dasharray: 5 4;
+	}
+
+	.tree .ring {
+		fill: none;
+		stroke: var(--line);
+		stroke-opacity: 0.45;
+		stroke-dasharray: 3 6;
+	}
+
+	.tree .union {
+		fill: var(--line);
+	}
+
+	.tree .card {
+		cursor: pointer;
+		outline: none;
+	}
+
+	.tree.animate .card {
+		transition:
+			transform 0.45s cubic-bezier(0.2, 0.7, 0.2, 1),
+			opacity 0.3s;
+	}
+
+	.tree .card.entering,
+	.tree .card.leaving {
+		opacity: 0;
+	}
+
+	.tree .card.leaving {
+		pointer-events: none;
+	}
+
+	/* Lines appear once the cards have settled. */
+	.tree .edges.fade {
+		animation: edges-in 0.3s 0.3s both;
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.tree.animate .card {
+			transition: none;
+		}
+		.tree .edges.fade {
+			animation: none;
+		}
+	}
+
+	@keyframes edges-in {
+		from {
+			opacity: 0;
+		}
+	}
+
+	/* Cards in the tree views, dots in the circle view. */
+	.tree .dot-body,
+	.tree.radial .card-body {
+		display: none;
+	}
+
+	.tree.radial .dot-body {
+		display: inline;
+	}
+
+	.tree .dot {
+		fill: var(--line);
+		stroke: var(--surface);
+		stroke-width: 2.5;
+	}
+
+	.tree .card.female .dot {
+		fill: var(--female);
+	}
+
+	.tree .card.male .dot {
+		fill: var(--male);
+	}
+
+	.tree .card.other .dot {
+		fill: var(--other);
+	}
+
+	.tree .card.deceased .dot {
+		fill-opacity: 0.4;
+	}
+
+	.tree .card:hover .dot,
+	.tree .card:focus-visible .dot,
+	.tree .card.selected .dot {
+		stroke: var(--accent);
+	}
+
+	.tree .card.selected .dot {
+		stroke-width: 4;
+	}
+
+	.tree .dot-label {
+		fill: var(--text);
+		font-size: 12px;
+		font-weight: 550;
+		paint-order: stroke;
+		stroke: var(--bg);
+		stroke-width: 4px;
+		stroke-linejoin: round;
+	}
+
+	.tree .card.deceased .dot-label {
+		fill: var(--muted);
+	}
+
+	.tree .card.focus .card-bg {
+		fill: var(--accent-soft);
+	}
+
+	.tree .card-more {
+		display: none;
+		fill: var(--accent);
+		font-size: 15px;
+		font-weight: 700;
+	}
+
+	.tree .card.more .card-more {
+		display: inline;
+	}
+
+	.tree .card-bg {
+		fill: var(--surface);
+		stroke: var(--border);
+		stroke-width: 1;
+		filter: drop-shadow(0 1px 2px rgb(0 0 0 / 0.08));
+		transition: stroke 0.15s;
+	}
+
+	.tree .card:hover .card-bg,
+	.tree .card:focus-visible .card-bg {
+		stroke: var(--accent);
+	}
+
+	.tree .card.selected .card-bg {
+		stroke: var(--accent);
+		stroke-width: 2.5;
+	}
+
+	.tree .card-stripe {
+		fill: var(--line);
+	}
+
+	.tree .card.female .card-stripe {
+		fill: var(--female);
+	}
+
+	.tree .card.male .card-stripe {
+		fill: var(--male);
+	}
+
+	.tree .card.other .card-stripe {
+		fill: var(--other);
+	}
+
+	.tree .card-name {
+		fill: var(--text);
+		font-weight: 650;
+		font-size: 14px;
+	}
+
+	.tree .card-sub {
+		fill: var(--muted);
+		font-size: 12px;
+	}
+
+	.tree .card-cross {
+		fill: var(--muted);
+		font-size: 12px;
+	}
+
+	.tree .card.deceased .card-bg {
+		fill: var(--surface-2);
+	}
+
+	.tree-toolbar {
+		position: absolute;
+		top: 12px;
+		left: 12px;
+		right: 12px;
+		display: flex;
+		justify-content: space-between;
+		gap: 0.5rem;
+		pointer-events: none;
+	}
+
+	.tree-toolbar > * {
+		pointer-events: auto;
+	}
+
+	.tree-search {
+		position: relative;
+		width: min(320px, 60vw);
+	}
+
+	.tree-search input {
+		background: var(--surface);
+		box-shadow: var(--shadow);
+	}
+
+	.tree-search ul {
+		position: absolute;
+		top: calc(100% + 4px);
+		left: 0;
+		right: 0;
+		margin: 0;
+		padding: 0.25rem 0;
+		list-style: none;
+		background: var(--surface);
+		border: 1px solid var(--border);
+		border-radius: 8px;
+		box-shadow: var(--shadow);
+		max-height: 60vh;
+		overflow: auto;
+	}
+
+	.tree-search li button {
+		display: block;
+		width: 100%;
+		text-align: left;
+		border: 0;
+		border-radius: 0;
+		font-weight: 500;
+		padding: 0.45rem 0.75rem;
+	}
+
+	.tree-controls {
+		display: flex;
+		flex-wrap: wrap;
+		justify-content: flex-end;
+		align-items: flex-start;
+		gap: 0.5rem;
+	}
+
+	.tree-zoom {
+		display: flex;
+		background: var(--surface);
+		border: 1px solid var(--border);
+		border-radius: 8px;
+		box-shadow: var(--shadow);
+		overflow: hidden;
+		align-self: flex-start;
+	}
+
+	.tree-zoom button {
+		border: 0;
+		border-radius: 0;
+		min-width: 2.4rem;
+		font-size: 1.05rem;
+	}
+
+	.tree-zoom button + button {
+		border-left: 1px solid var(--border);
+	}
+
+	.tree-nav {
+		position: absolute;
+		left: 12px;
+		bottom: 12px;
+	}
+
+	.tree-nav[hidden],
+	.tree-nav [hidden] {
+		display: none;
+	}
+
+	.tree-nav button {
+		font-size: 0.9rem;
+	}
+
+	.tree-nav button[hidden] + button {
+		border-left: 0;
+	}
+
+	.tree-zoom [data-mode] {
+		font-size: 0.9rem;
+	}
+
+	.tree-zoom [aria-pressed='true'] {
+		background: var(--accent-soft);
+		color: var(--accent);
+	}
+
+	.tree-done {
+		position: absolute;
+		top: 64px;
+		left: 50%;
+		transform: translateX(-50%);
+		width: min(480px, calc(100% - 24px));
+	}
+
+	.tree-banner {
+		display: flex;
+		justify-content: space-between;
+		align-items: center;
+		gap: 0.75rem;
+		margin-bottom: 0.5rem;
+		box-shadow: var(--shadow);
+		background: var(--surface);
+	}
+
+	.tree-banner a {
+		color: var(--text);
+		text-decoration: none;
+	}
+
+	.tree-banner button {
+		font-size: 1.2rem;
+		color: var(--muted);
+	}
+
+	.panel-relation {
+		background: var(--accent-soft);
+		border-radius: 8px;
+		padding: 0.5rem 0.7rem;
+		margin-bottom: 0.75rem;
+	}
+
+	.panel-relation strong {
+		color: var(--accent);
+	}
+
+	.panel-remove {
+		margin-top: 0.75rem;
+		padding-top: 0.75rem;
+		border-top: 1px solid var(--border);
+	}
+
+	.tree-panel {
+		position: absolute;
+		top: 64px;
+		right: 12px;
+		width: min(340px, calc(100% - 24px));
+		max-height: calc(100% - 76px);
+		overflow: auto;
+		margin: 0;
+	}
+
+	.tree-panel h2 {
+		font-size: 1.25rem;
+		margin: 0 2rem 0.15rem 0;
+	}
+
+	.panel-close {
+		position: absolute;
+		top: 0.6rem;
+		right: 0.6rem;
+		border: 0;
+		font-size: 1.4rem;
+		line-height: 1;
+		padding: 0.2rem 0.5rem;
+		background: none;
+	}
+
+	.panel-sub {
+		margin: 0 0 0.75rem;
+	}
+
+	.search-empty {
+		padding: 0.5rem 0.75rem;
+	}
+
+	.panel-notes {
+		white-space: pre-wrap;
+		font-size: 0.9rem;
+		margin: 0.75rem 0 0;
+	}
+
+	.panel-rel {
+		margin-top: 0.75rem;
+	}
+
+	.panel-chips {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.3rem;
+		margin-top: 0.25rem;
+	}
+
+	.chip {
+		font-size: 0.8rem;
+		font-weight: 500;
+		padding: 0.2rem 0.6rem;
+		border-radius: 999px;
+	}
+
+	.panel-actions {
+		display: flex;
+		gap: 0.5rem;
+		margin-top: 1rem;
+	}
+
+	.panel-add {
+		display: flex;
+		gap: 0.75rem;
+		align-items: center;
+		margin-top: 0.75rem;
+		font-size: 0.9rem;
+	}
+
+	@media (max-width: 640px) {
+		.tree-panel {
+			top: auto;
+			bottom: 0;
+			right: 0;
+			left: 0;
+			width: 100%;
+			max-height: 55%;
+			border-radius: 14px 14px 0 0;
+		}
+	}
+</style>

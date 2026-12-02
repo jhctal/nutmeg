@@ -1,0 +1,56 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import { getSetting, setSetting } from '../../lib/db';
+import { id, str } from '../../lib/forms';
+import { fullName, getPerson, listPeople } from '../../lib/people';
+
+if (Astro.locals.user!.role !== 'superadmin') return new Response('Forbidden', { status: 403 });
+
+if (Astro.request.method === 'POST') {
+	const form = await Astro.request.formData();
+	setSetting('site_title', str(form, 'site_title').slice(0, 80) || null);
+	const home = id(form.get('home_person'));
+	setSetting('home_person', home && getPerson(home) ? String(home) : null);
+	return Astro.redirect('/admin/settings?saved=1');
+}
+
+const homeId = Number(getSetting('home_person')) || null;
+const people = listPeople();
+---
+
+<Layout title="Settings">
+	<div class="page-head">
+		<div>
+			<h1>Settings</h1>
+			<p class="muted">Only the super admin can see this page.</p>
+		</div>
+	</div>
+	{Astro.url.searchParams.get('saved') && <div class="notice">Saved.</div>}
+
+	<form method="post" class="card">
+		<h2>General</h2>
+		<div class="field">
+			<label for="site_title">Site name</label>
+			<input id="site_title" name="site_title" type="text" value={getSetting('site_title') ?? ''} placeholder="Nutmeg" />
+			<p class="hint">Shown in the top bar and browser tab. Leave blank to use Nutmeg.</p>
+		</div>
+		<div class="field">
+			<label for="home_person">Start the tree at</label>
+			<select id="home_person" name="home_person">
+				<option value="">Nobody in particular</option>
+				{people.map((p) => <option value={p.id} selected={p.id === homeId}>{fullName(p)}</option>)}
+			</select>
+			<span class="hint">Who the tree centres on for people who haven't linked themselves, e.g. your great-grandmother.</span>
+		</div>
+		<button class="primary" type="submit">Save</button>
+	</form>
+
+	<div class="card">
+		<h2>Backup</h2>
+		<p class="muted small" style="margin-top:0">
+			Download everyone in the tree and their relationships as JSON. The whole database is also a single file
+			on the server (<code>data/family.db</code> by default), which you can copy.
+		</p>
+		<a class="button" href="/admin/export.json" download>Download backup</a>
+	</div>
+</Layout>

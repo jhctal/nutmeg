@@ -1,0 +1,218 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import { ROLE_LABELS, canManage, createLink, endAllSessions, type Role } from '../../lib/auth';
+import { all, get, run } from '../../lib/db';
+import { id, isEmail, str } from '../../lib/forms';
+
+const me = Astro.locals.user!;
+const superadmin = me.role === 'superadmin';
+let error = '';
+let link: { label: string; url: string } | null = null;
+
+interface UserRow {
+	id: number;
+	email: string;
+	name: string;
+	role: Role;
+	disabled: number;
+	person_name: string | null;
+	person_id: number | null;
+}
+
+const findUser = (userId: number | null) =>
+	userId ? get<UserRow>('SELECT id, email, name, role, disabled FROM users WHERE id = ?', userId) : undefined;
+
+if (Astro.request.method === 'POST') {
+	const form = await Astro.request.formData();
+	const action = str(form, 'action');
+	const target = findUser(id(form.get('id')));
+
+	if (action === 'invite') {
+		const email = str(form, 'email').toLowerCase();
+		const role: Role = superadmin && str(form, 'role') === 'admin' ? 'admin' : 'user';
+		if (!isEmail(email)) error = 'Enter a valid email address.';
+		else if (get('SELECT 1 FROM users WHERE email = ?', email)) error = 'Someone with that email already has an account.';
+		else {
+			const token = createLink('invite', { email, role, createdBy: me.id });
+			link = { label: `Invite link for ${email}`, url: new URL(`/invite/${token}`, Astro.url).href };
+		}
+	} else if (action === 'revoke') {
+		// Admins can only cancel member invites, matching who they can invite.
+		const r = run(
+			"DELETE FROM tokens WHERE kind = 'invite' AND token_hash = ? AND used_at IS NULL AND (role = 'user' OR ?)",
+			str(form, 'token'),
+			superadmin,
+		);
+		if (r.changes) return Astro.redirect('/admin/users');
+		error = "You can't cancel that invite.";
+	} else if (!target || !canManage(me.role, target.role)) {
+		error = "You can't manage that account.";
+	} else if (action === 'reset') {
+		const token = createLink('reset', { userId: target.id, createdBy: me.id });
+		link = { label: `Password reset link for ${target.name}`, url: new URL(`/reset/${token}`, Astro.url).href };
+	} else if (superadmin && action === 'role') {
+		const role = str(form, 'role');
+		if (role === 'admin' || role === 'user') run('UPDATE users SET role = ? WHERE id = ?', role, target.id);
+		return Astro.redirect('/admin/users');
+	} else if (superadmin && action === 'toggle') {
+		run('UPDATE users SET disabled = 1 - disabled WHERE id = ?', target.id);
+		endAllSessions(target.id);
+		return Astro.redirect('/admin/users');
+	} else if (superadmin && action === 'delete') {
+		run('DELETE FROM users WHERE id = ?', target.id);
+		return Astro.redirect('/admin/users');
+	}
+}
+
+const users = all<UserRow>(
+	`SELECT u.id, u.email, u.name, u.role, u.disabled, u.person_id,
+	        p.given_names || COALESCE(' ' || p.family_name, '') AS person_name
+	 FROM users u LEFT JOIN people p ON p.id = u.person_id
+	 ORDER BY CASE u.role WHEN 'superadmin' THEN 0 WHEN 'admin' THEN 1 ELSE 2 END, u.name`,
+);
+const invites = all<{ token_hash: string; email: string; role: Role; expires_at: number; by: string | null }>(
+	`SELECT t.token_hash, t.email, t.role, t.expires_at, u.name AS by FROM tokens t
+	 LEFT JOIN users u ON u.id = t.created_by
+	 WHERE t.kind = 'invite' AND t.used_at IS NULL AND t.expires_at > ? ORDER BY t.created_at DESC`,
+	Date.now(),
+);
+---
+
+<Layout title="Users">
+	<div class="page-head">
+		<div>
+			<h1>Users</h1>
+			<p class="muted">
+				{superadmin ? 'Invite people, manage roles and reset passwords.' : 'Invite family members and reset their passwords.'}
+			</p>
+		</div>
+	</div>
+
+	{error && <div class="notice error">{error}</div>}
+	{
+		link && (
+			<div class="notice">
+				<strong>{link.label}</strong>
+				<div class="small">Copy this and send it to them, e.g. by text or email. It only works once and won't be shown again.</div>
+				<div class="copy-box">
+					<input type="text" readonly value={link.url} id="link-url" />
+					<button type="button" id="copy-link">Copy</button>
+				</div>
+			</div>
+		)
+	}
+
+	<form method="post" class="card">
+		<h2>Invite someone</h2>
+		<input type="hidden" name="action" value="invite" />
+		<div class="row">
+			<input type="email" name="email" placeholder="their@email.com" required style="flex:1;min-width:200px" />
+			{
+				superadmin && (
+					<select name="role" style="width:auto">
+						<option value="user">Member</option>
+						<option value="admin">Admin</option>
+					</select>
+				)
+			}
+			<button class="primary" type="submit">Create invite link</button>
+		</div>
+		<p class="hint" style="margin-bottom:0">Invite links last 7 days. Members can suggest changes; admins approve them.</p>
+	</form>
+
+	{
+		invites.length > 0 && (
+			<div class="card table-wrap">
+				<h2>Open invites</h2>
+				<table>
+					<thead><tr><th>Email</th><th>Role</th><th>Invited by</th><th>Expires</th><th /></tr></thead>
+					<tbody>
+						{invites.map((i) => (
+							<tr>
+								<td>{i.email}</td>
+								<td>{ROLE_LABELS[i.role]}</td>
+								<td>{i.by ?? '—'}</td>
+								<td class="small">{new Date(i.expires_at).toLocaleDateString()}</td>
+								<td>
+									{(superadmin || i.role === 'user') && (
+										<form method="post" class="inline" data-confirm={`Cancel the invite for ${i.email}? The link will stop working.`} data-confirm-button="Cancel invite">
+											<input type="hidden" name="action" value="revoke" />
+											<input type="hidden" name="token" value={i.token_hash} />
+											<button class="link-button danger small">Cancel</button>
+										</form>
+									)}
+								</td>
+							</tr>
+						))}
+					</tbody>
+				</table>
+			</div>
+		)
+	}
+
+	<div class="card table-wrap">
+		<h2>Accounts</h2>
+		<table>
+			<thead><tr><th>Name</th><th>Role</th><th>In tree as</th><th>Actions</th></tr></thead>
+			<tbody>
+				{users.map((u) => (
+					<tr>
+						<td>
+							{u.name} {u.disabled ? <span class="pill rejected">disabled</span> : null}
+							<div class="muted small">{u.email}</div>
+						</td>
+						<td>
+							{superadmin && canManage(me.role, u.role) ? (
+								<form method="post" class="inline">
+									<input type="hidden" name="action" value="role" />
+									<input type="hidden" name="id" value={u.id} />
+									<select name="role" style="width:auto" onchange="this.form.submit()">
+										<option value="user" selected={u.role === 'user'}>Member</option>
+										<option value="admin" selected={u.role === 'admin'}>Admin</option>
+									</select>
+								</form>
+							) : (
+								ROLE_LABELS[u.role]
+							)}
+						</td>
+						<td>{u.person_id ? <a href={`/people/${u.person_id}`}>{u.person_name}</a> : <span class="muted">—</span>}</td>
+						<td>
+							{canManage(me.role, u.role) && (
+								<div class="row">
+									<form method="post" class="inline">
+										<input type="hidden" name="action" value="reset" />
+										<input type="hidden" name="id" value={u.id} />
+										<button class="small">Reset password</button>
+									</form>
+									{superadmin && (
+										<>
+											<form method="post" class="inline">
+												<input type="hidden" name="action" value="toggle" />
+												<input type="hidden" name="id" value={u.id} />
+												<button class="small">{u.disabled ? 'Enable' : 'Disable'}</button>
+											</form>
+											<form method="post" class="inline" data-confirm={`Delete ${u.name}'s account? Their past changes stay in the history.`} data-confirm-button="Delete account">
+												<input type="hidden" name="action" value="delete" />
+												<input type="hidden" name="id" value={u.id} />
+												<button class="small danger">Delete</button>
+											</form>
+										</>
+									)}
+								</div>
+							)}
+						</td>
+					</tr>
+				))}
+			</tbody>
+		</table>
+	</div>
+</Layout>
+
+<script>
+	document.getElementById('copy-link')?.addEventListener('click', (e) => {
+		const input = document.getElementById('link-url') as HTMLInputElement;
+		input.select();
+		navigator.clipboard.writeText(input.value);
+		(e.target as HTMLButtonElement).textContent = 'Copied';
+	});
+</script>

@@ -1,0 +1,52 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import Done from '../../components/Done.astro';
+import { formatDate, fullName, listPeople } from '../../lib/people';
+
+const q = (Astro.url.searchParams.get('q') ?? '').trim().toLowerCase();
+const people = listPeople().filter(
+	(p) => !q || [p.given_names, p.family_name, p.birth_family_name, p.nickname].some((s) => s?.toLowerCase().includes(q)),
+);
+---
+
+<Layout title="People">
+	<div class="page-head">
+		<div>
+			<h1>People</h1>
+			<p class="muted">{people.length} {people.length === 1 ? 'person' : 'people'}{q && ` matching “${q}”`}</p>
+		</div>
+		<div class="row">
+			<form class="row" method="get">
+				<input type="search" name="q" placeholder="Search names" value={q} />
+			</form>
+			{people.length === 0 && !q && <a class="button primary" href="/people/new">Add the first person</a>}
+		</div>
+	</div>
+	<Done />
+	{people.length > 0 && <p class="muted small">To add someone, open a relative and choose add parent, partner or child.</p>}
+	<div class="card table-wrap">
+		<table>
+			<thead>
+				<tr><th>Name</th><th>Born</th><th>Died</th></tr>
+			</thead>
+			<tbody>
+				{
+					people.map((p) => (
+						<tr>
+							<td>
+								<span class:list={['sex-dot', p.sex]} />
+								<a href={`/people/${p.id}`}>{fullName(p)}</a>
+								{p.nickname && <span class="muted"> “{p.nickname}”</span>}
+							</td>
+							<td>{formatDate(p.birth_date)}</td>
+							<td>{p.deceased ? formatDate(p.death_date) || 'Deceased' : ''}</td>
+						</tr>
+					))
+				}
+				{people.length === 0 && (
+					<tr><td colspan="3" class="muted">No one here yet.</td></tr>
+				)}
+			</tbody>
+		</table>
+	</div>
+</Layout>

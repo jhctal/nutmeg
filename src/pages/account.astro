@@ -1,0 +1,91 @@
+---
+import Layout from '../layouts/Layout.astro';
+import PersonSelect from '../components/PersonSelect.astro';
+import { ROLE_LABELS, hashPassword, passwordProblem, verifyPassword } from '../lib/auth';
+import { get, run } from '../lib/db';
+import { id, str } from '../lib/forms';
+import { fullName, getPerson, listPeople } from '../lib/people';
+
+const user = Astro.locals.user!;
+let error = '';
+let message = Astro.url.searchParams.get('welcome') ? 'Welcome! Your account is ready.' : '';
+
+if (Astro.request.method === 'POST') {
+	const form = await Astro.request.formData();
+	const action = str(form, 'action');
+	if (action === 'profile') {
+		const name = str(form, 'name');
+		if (!name) error = 'Name is required.';
+		else {
+			run('UPDATE users SET name = ? WHERE id = ?', name, user.id);
+			return Astro.redirect('/account?saved=1');
+		}
+	} else if (action === 'link') {
+		const personId = id(form.get('person'));
+		run('UPDATE users SET person_id = ? WHERE id = ?', personId && getPerson(personId) ? personId : null, user.id);
+		return Astro.redirect('/account?saved=1');
+	} else if (action === 'password') {
+		const stored = get<{ password_hash: string }>('SELECT password_hash FROM users WHERE id = ?', user.id)!;
+		const password = String(form.get('password') ?? '');
+		if (!verifyPassword(String(form.get('current') ?? ''), stored.password_hash)) error = 'Current password is incorrect.';
+		else error = passwordProblem(password, String(form.get('confirm') ?? '')) ?? '';
+		if (!error) {
+			run('UPDATE users SET password_hash = ? WHERE id = ?', hashPassword(password), user.id);
+			return Astro.redirect('/account?saved=1');
+		}
+	}
+}
+if (Astro.url.searchParams.get('saved')) message = 'Saved.';
+const me = user.personId ? getPerson(user.personId) : null;
+---
+
+<Layout title="Account">
+	<div class="page-head">
+		<div>
+			<h1>Your account</h1>
+			<p class="muted">{user.email} · {ROLE_LABELS[user.role]}</p>
+		</div>
+	</div>
+	{message && <div class="notice">{message}</div>}
+	{error && <div class="notice error">{error}</div>}
+
+	<div class="grid-2">
+		<form method="post" class="card">
+			<h2>Profile</h2>
+			<input type="hidden" name="action" value="profile" />
+			<div class="field">
+				<label for="name">Name</label>
+				<input id="name" name="name" type="text" required value={user.name} />
+			</div>
+			<button type="submit">Save</button>
+		</form>
+
+		<form method="post" class="card">
+			<h2>You in the tree</h2>
+			<input type="hidden" name="action" value="link" />
+			<p class="muted small" style="margin-top:0">
+				{me ? <>You're linked to <a href={`/people/${me.id}`}>{fullName(me)}</a>. The tree opens on you.</> : "Link yourself so the tree opens centred on you. Not in the tree yet? Add yourself from your parent's page."}
+			</p>
+			<div class="field"><PersonSelect name="person" people={listPeople()} /></div>
+			<button type="submit">Link</button>
+		</form>
+
+		<form method="post" class="card">
+			<h2>Change password</h2>
+			<input type="hidden" name="action" value="password" />
+			<div class="field">
+				<label for="current">Current password</label>
+				<input id="current" name="current" type="password" required autocomplete="current-password" />
+			</div>
+			<div class="field">
+				<label for="password">New password</label>
+				<input id="password" name="password" type="password" required minlength="8" autocomplete="new-password" />
+			</div>
+			<div class="field">
+				<label for="confirm">Confirm new password</label>
+				<input id="confirm" name="confirm" type="password" required minlength="8" autocomplete="new-password" />
+			</div>
+			<button type="submit">Change password</button>
+		</form>
+	</div>
+</Layout>

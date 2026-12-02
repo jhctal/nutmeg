@@ -1,0 +1,73 @@
+---
+import Layout from '../layouts/Layout.astro';
+import { hashPassword, passwordProblem, startSession } from '../lib/auth';
+import { get, run, setSetting } from '../lib/db';
+import { isEmail, str } from '../lib/forms';
+
+// First-run only: create the super admin account.
+if (get('SELECT 1 FROM users LIMIT 1')) return Astro.redirect('/login');
+
+const setupToken = process.env.SETUP_TOKEN;
+let error = '';
+let values = { name: '', email: '', site: '' };
+
+if (Astro.request.method === 'POST') {
+	const form = await Astro.request.formData();
+	values = { name: str(form, 'name'), email: str(form, 'email'), site: str(form, 'site') };
+	const password = String(form.get('password') ?? '');
+	if (setupToken && str(form, 'token') !== setupToken) error = 'Setup code is wrong.';
+	else if (!values.name) error = 'Please enter your name.';
+	else if (!isEmail(values.email)) error = 'Please enter a valid email.';
+	else error = passwordProblem(password, String(form.get('confirm') ?? '')) ?? '';
+
+	if (!error) {
+		const { lastId } = run(
+			"INSERT INTO users (email, name, password_hash, role) VALUES (?, ?, ?, 'superadmin')",
+			values.email,
+			values.name,
+			hashPassword(password),
+		);
+		if (values.site) setSetting('site_title', values.site);
+		startSession(Astro.cookies, lastId);
+		return Astro.redirect('/');
+	}
+}
+---
+
+<Layout title="Set up" narrow>
+	<h1>Welcome</h1>
+	<p class="muted">Create the super admin account. You'll be able to invite family members next.</p>
+	{error && <div class="notice error">{error}</div>}
+	<form method="post" class="card">
+		{
+			setupToken && (
+				<div class="field">
+					<label for="token">Setup code</label>
+					<input id="token" name="token" type="password" required />
+					<span class="hint">The SETUP_TOKEN value from the server's environment.</span>
+				</div>
+			)
+		}
+		<div class="field">
+			<label for="site">Name of your tree <span class="hint">(optional)</span></label>
+			<input id="site" name="site" type="text" placeholder="The Smith Family" value={values.site} />
+		</div>
+		<div class="field">
+			<label for="name">Your name</label>
+			<input id="name" name="name" type="text" required value={values.name} />
+		</div>
+		<div class="field">
+			<label for="email">Email</label>
+			<input id="email" name="email" type="email" required autocomplete="username" value={values.email} />
+		</div>
+		<div class="field">
+			<label for="password">Password</label>
+			<input id="password" name="password" type="password" required minlength="8" autocomplete="new-password" />
+		</div>
+		<div class="field">
+			<label for="confirm">Confirm password</label>
+			<input id="confirm" name="confirm" type="password" required minlength="8" autocomplete="new-password" />
+		</div>
+		<button class="primary" type="submit">Create account</button>
+	</form>
+</Layout>

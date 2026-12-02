@@ -1,0 +1,40 @@
+---
+import { KIND_ICONS, KIND_LABELS, type Announcement, type AnnouncementKind } from '../lib/notifications';
+
+interface Props {
+	values?: Partial<Announcement>;
+	submitLabel: string;
+}
+
+const { values = {}, submitLabel } = Astro.props;
+---
+
+<div class="card">
+	<div class="field">
+		<label for="title">Title</label>
+		<input id="title" name="title" type="text" required maxlength="120" value={values.title ?? ''} />
+	</div>
+	<div class="grid-2">
+		<div class="field">
+			<label for="kind">Type</label>
+			<select id="kind" name="kind">
+				{(Object.keys(KIND_LABELS) as AnnouncementKind[]).map((k) => (
+					<option value={k} selected={values.kind === k}>{KIND_ICONS[k]} {KIND_LABELS[k]}</option>
+				))}
+			</select>
+		</div>
+		<div class="field">
+			<label for="event_date">Date <span class="hint">(optional, e.g. for a reunion)</span></label>
+			<input id="event_date" name="event_date" type="text" inputmode="numeric" placeholder="YYYY-MM-DD" pattern="\d{4}(-\d{2}(-\d{2})?)?" value={values.event_date ?? ''} />
+		</div>
+	</div>
+	<div class="field">
+		<label for="body">Message</label>
+		<textarea id="body" name="body" required maxlength="5000" rows="6">{values.body ?? ''}</textarea>
+	</div>
+	<div class="field">
+		<label class="check"><input type="checkbox" name="pinned" value="1" checked={!!values.pinned} /> Pin to the top of the tree page</label>
+	</div>
+	<button class="primary" type="submit">{submitLabel}</button>
+	<a class="button" href="/notifications">Cancel</a>
+</div>
