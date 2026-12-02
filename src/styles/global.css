@@ -266,13 +266,22 @@ h2 {
 	margin: 0 0 1.25rem;
 }
 
+.tour-card #tour-body p {
+	margin: 0 0 0.75rem;
+}
+
+.tour-card #tour-body p:last-child {
+	margin-bottom: 0;
+}
+
 .tour-actions {
 	display: flex;
 	flex-wrap: wrap;
 	gap: 0.5rem;
 }
 
-.tour-actions button {
+.tour-actions button,
+.tour-actions .button {
 	min-height: 48px;
 	padding: 0.6rem 1.1rem;
 	font-size: 1.05rem;
@@ -280,6 +289,12 @@ h2 {
 
 .tour-actions [hidden] {
 	display: none;
+}
+
+/* When a step offers something to do, that button gets its own full-width row on top. */
+.tour-actions .tour-action {
+	order: -1;
+	flex-basis: 100%;
 }
 
 .tour-actions .tour-close {

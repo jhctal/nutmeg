@@ -22,6 +22,7 @@ const tour = JSON.stringify({
 	admin: isAdmin(user.role),
 	superadmin: user.role === 'superadmin',
 	meId: user.personId,
+	meName: data.people.find((p) => p.id === user.personId)?.name ?? null,
 }).replace(/</g, '\\u003c');
 const pinned = pinnedAnnouncements();
 const todays = upcoming(0);
@@ -111,7 +112,8 @@ const todays = upcoming(0);
 		const { auto, ...options } = JSON.parse(tourRaw.textContent!);
 		const run = () =>
 			startTour(nutmegTour(options), () => {
-				fetch('/api/tour', { method: 'POST' }).catch(() => {});
+				// keepalive lets this finish even if the tour ended by following a link.
+				fetch('/api/tour', { method: 'POST', keepalive: true }).catch(() => {});
 			});
 		document.querySelector('[data-guide]')?.addEventListener('click', (e) => {
 			e.preventDefault();

@@ -61,12 +61,23 @@ import { SUPPORT_EMAIL } from '../lib/site';
 			<button type="submit">Save</button>
 		</form>
 
-		<form method="post" class="card">
+		<form method="post" class="card link-card" id="link">
 			<h2>You in the tree</h2>
 			<input type="hidden" name="action" value="link" />
-			<p class="muted small" style="margin-top:0">
-				{me ? <>You're linked to <a href={`/people/${me.id}`}>{fullName(me)}</a>. The tree opens on you.</> : "Link yourself so the tree opens centred on you. Not in the tree yet? Add yourself from your parent's page."}
-			</p>
+			{me ? (
+				<p class="muted small" style="margin-top:0">
+					You're linked to <a href={`/people/${me.id}`}>{fullName(me)}</a>. Nutmeg uses this to show how everyone is related to you,
+					and the tree opens on you. Wrong person? Choose the right one below.
+				</p>
+			) : (
+				<>
+					<p style="margin-top:0">Pick yourself from the list so Nutmeg knows which person in the tree is you.</p>
+					<p class="muted small">
+						Then it can tell you how everyone is related to you, like "your great-aunt" or "your second cousin", and the tree
+						will open on you. Not in the tree yet? Ask a relative to add you, or add yourself from your parent's page.
+					</p>
+				</>
+			)}
 			<div class="field"><PersonSelect name="person" people={listPeople()} /></div>
 			<button type="submit">Link</button>
 		</form>
@@ -98,3 +109,11 @@ import { SUPPORT_EMAIL } from '../lib/site';
 		</div>
 	</div>
 </Layout>
+
+<style>
+	/* Arriving from the tour's "Link myself now" draws the eye to this card. */
+	.link-card:target {
+		border-color: var(--accent);
+		box-shadow: 0 0 0 3px var(--accent-soft), var(--shadow);
+	}
+</style>

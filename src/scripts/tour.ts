@@ -6,7 +6,10 @@ export interface TourStep {
 	/** CSS selector (or finder) for the element to highlight; leave out for a centred card. */
 	target?: string | (() => Element | null);
 	title: string;
-	body: string;
+	/** One paragraph, or several. Short paragraphs are easier to read than one long block. */
+	body: string | string[];
+	/** An optional button that ends the tour and goes somewhere, like "Link myself now". */
+	action?: { label: string; href: string };
 }
 
 const GAP = 12;
@@ -25,10 +28,11 @@ export function startTour(steps: TourStep[], onEnd: () => void) {
 		<div class="tour-card">
 			<p class="tour-count"></p>
 			<h2 id="tour-title"></h2>
-			<p id="tour-body"></p>
+			<div id="tour-body"></div>
 			<div class="tour-actions">
 				<button type="button" class="tour-close">Close tour</button>
 				<button type="button" class="tour-back">Back</button>
+				<a class="button tour-action"></a>
 				<button type="button" class="tour-next primary"></button>
 			</div>
 		</div>`;
@@ -41,6 +45,7 @@ export function startTour(steps: TourStep[], onEnd: () => void) {
 	const body = dialog.querySelector<HTMLElement>('#tour-body')!;
 	const back = dialog.querySelector<HTMLButtonElement>('.tour-back')!;
 	const next = dialog.querySelector<HTMLButtonElement>('.tour-next')!;
+	const action = dialog.querySelector<HTMLAnchorElement>('.tour-action')!;
 
 	let index = 0;
 	let target: Element | null = null;
@@ -58,11 +63,25 @@ export function startTour(steps: TourStep[], onEnd: () => void) {
 		target?.scrollIntoView({ block: 'nearest', inline: 'center' });
 		count.textContent = `Step ${i + 1} of ${steps.length}`;
 		title.textContent = step.title;
-		body.textContent = step.body;
+		body.replaceChildren(
+			...[step.body].flat().map((text) => {
+				const p = document.createElement('p');
+				p.textContent = text;
+				return p;
+			}),
+		);
 		back.hidden = i === 0;
-		next.textContent = i === steps.length - 1 ? 'Finish' : 'Next';
+		action.hidden = !step.action;
+		if (step.action) {
+			action.textContent = step.action.label;
+			action.href = step.action.href;
+		}
+		// With an action on offer, Next reads as the "not now" choice.
+		next.textContent = i === steps.length - 1 ? 'Finish' : step.action ? 'Later' : 'Next';
+		next.classList.toggle('primary', !step.action);
+		action.classList.toggle('primary', !!step.action);
 		place();
-		next.focus();
+		(step.action ? action : next).focus();
 	}
 
 	/** Puts the highlight round the target and the card next to it, kept on screen. */
@@ -110,6 +129,8 @@ export function startTour(steps: TourStep[], onEnd: () => void) {
 	next.addEventListener('click', () => (index === steps.length - 1 ? end() : show(index + 1)));
 	back.addEventListener('click', () => index > 0 && show(index - 1));
 	dialog.querySelector('.tour-close')!.addEventListener('click', end);
+	// Following the action link counts as finishing the tour; the browser then navigates.
+	action.addEventListener('click', end);
 	// Escape closes the tour like the Close button.
 	dialog.addEventListener('cancel', (e) => {
 		e.preventDefault();
