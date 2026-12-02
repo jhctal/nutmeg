@@ -1,12 +1,33 @@
 ---
 import Layout from '../../layouts/Layout.astro';
+import { BackupError, importBackup } from '../../lib/backup';
 import { getSetting, setSetting } from '../../lib/db';
 import { id, str } from '../../lib/forms';
 import { fullName, getPerson, listPeople } from '../../lib/people';
 
-if (Astro.locals.user!.role !== 'superadmin') return new Response('Forbidden', { status: 403 });
+const user = Astro.locals.user!;
+if (user.role !== 'superadmin') return new Response('Forbidden', { status: 403 });
 
-if (Astro.request.method === 'POST') {
+let restoreProblems: string[] = [];
+let restored = '';
+
+if (Astro.request.method === 'POST' && (Astro.request.headers.get('content-type') ?? '').startsWith('multipart/form-data')) {
+	const form = await Astro.request.formData();
+	const file = form.get('backup');
+	if (!(file instanceof File) || file.size === 0) restoreProblems = ['Choose a backup file to upload.'];
+	else if (file.size > 10 * 1024 * 1024) restoreProblems = ['That file is too big to be a Nutmeg backup.'];
+	else {
+		try {
+			const r = importBackup(await file.text(), user);
+			restored = `Restored ${r.people} ${r.people === 1 ? 'person' : 'people'}, ${r.links} parent links and ${r.partners} partnerships${
+				r.announcements !== null ? `, plus ${r.announcements} announcement${r.announcements === 1 ? '' : 's'}` : ''
+			}.${r.pending ? ` ${r.pending} changes are still waiting for approval; any that refer to people no longer in the tree can't be approved.` : ''}`;
+		} catch (err) {
+			if (!(err instanceof BackupError)) throw err;
+			restoreProblems = err.problems;
+		}
+	}
+} else if (Astro.request.method === 'POST') {
 	const form = await Astro.request.formData();
 	setSetting('site_title', str(form, 'site_title').slice(0, 80) || null);
 	const home = id(form.get('home_person'));
@@ -45,12 +66,43 @@ const people = listPeople();
 		<button class="primary" type="submit">Save</button>
 	</form>
 
-	<div class="card">
+	<div class="card" id="backup">
 		<h2>Backup</h2>
 		<p class="muted small" style="margin-top:0">
-			Download everyone in the tree and their relationships as JSON. The whole database is also a single file
-			on the server (<code>data/family.db</code> by default), which you can copy.
+			Download everyone in the tree as a JSON file: people, parents, partners, announcements and these settings. Keep it
+			somewhere safe. Accounts and passwords aren't included.
 		</p>
 		<a class="button" href="/admin/export.json" download>Download backup</a>
+	</div>
+
+	<div class="card" id="restore">
+		<h2>Restore from a backup</h2>
+		{restored && <div class="notice">{restored}</div>}
+		{
+			restoreProblems.length > 0 && (
+				<div class="notice error">
+					<p style="margin:0 0 0.4rem">Nothing was changed, because the file has problems:</p>
+					<ul style="margin:0">{restoreProblems.map((p) => <li>{p}</li>)}</ul>
+				</div>
+			)
+		}
+		<p class="muted small" style="margin-top:0">
+			Upload a backup file downloaded from Nutmeg. It <strong>replaces</strong> everyone and every relationship in the tree
+			with what's in the file. Accounts stay as they are, and anyone linked to a person stays linked if that person is in
+			the file. Download a backup first if you might want the current tree back.
+		</p>
+		<form
+			method="post"
+			enctype="multipart/form-data"
+			action="/admin/settings#restore"
+			data-confirm="Replace the whole family tree with this backup? Everyone and every relationship in the tree now will be replaced by what's in the file."
+			data-confirm-button="Replace tree"
+		>
+			<div class="field">
+				<label for="backup-file">Backup file</label>
+				<input id="backup-file" name="backup" type="file" accept="application/json,.json" required />
+			</div>
+			<button type="submit">Upload and restore</button>
+		</form>
 	</div>
 </Layout>

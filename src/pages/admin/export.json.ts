@@ -1,15 +1,9 @@
 import type { APIRoute } from 'astro';
-import { all } from '../../lib/db';
+import { exportBackup } from '../../lib/backup';
 
 export const GET: APIRoute = ({ locals }) => {
 	if (locals.user?.role !== 'superadmin') return new Response('Forbidden', { status: 403 });
-	const body = {
-		exportedAt: new Date().toISOString(),
-		people: all('SELECT * FROM people ORDER BY id'),
-		parentChild: all('SELECT * FROM parent_child'),
-		partnerships: all('SELECT * FROM partnerships'),
-		changes: all('SELECT * FROM changes ORDER BY id'),
-	};
+	const body = exportBackup();
 	return new Response(JSON.stringify(body, null, 2), {
 		headers: {
 			'Content-Type': 'application/json',

@@ -2,20 +2,25 @@
 import Layout from '../../layouts/Layout.astro';
 import { findLink, hashPassword, passwordProblem, startSession, useLink } from '../../lib/auth';
 import { get, run, tx } from '../../lib/db';
-import { str } from '../../lib/forms';
+import { isEmail, str } from '../../lib/forms';
 import { SUPPORT_EMAIL } from '../../lib/site';
 
 const token = Astro.params.token!;
 const invite = findLink('invite', token);
 let error = '';
 let name = '';
+// The invite was made for an address, but it may have a typo, so the person
+// can correct it here. Holding the link is what grants access, not the address.
+let email = invite?.email ?? '';
 
 if (invite && Astro.request.method === 'POST') {
 	const form = await Astro.request.formData();
 	name = str(form, 'name');
+	email = str(form, 'email').toLowerCase();
 	const password = String(form.get('password') ?? '');
 	if (!name) error = 'Please enter your name.';
-	else if (get('SELECT 1 FROM users WHERE email = ?', invite.email)) error = 'An account with this email already exists. Try signing in.';
+	else if (!isEmail(email)) error = 'Please enter a valid email address.';
+	else if (get('SELECT 1 FROM users WHERE email = ?', email)) error = 'An account with this email already exists. Try signing in.';
 	else error = passwordProblem(password, String(form.get('confirm') ?? '')) ?? '';
 
 	if (!error) {
@@ -23,7 +28,7 @@ if (invite && Astro.request.method === 'POST') {
 			useLink(token);
 			return run(
 				'INSERT INTO users (email, name, password_hash, role) VALUES (?, ?, ?, ?)',
-				invite.email,
+				email,
 				name,
 				hashPassword(password),
 				invite.role ?? 'user',
@@ -40,14 +45,17 @@ if (invite && Astro.request.method === 'POST') {
 		invite ? (
 			<>
 				<h1>You're invited</h1>
-				<p class="muted">
-					Set up your account for <strong>{invite.email}</strong>.
-				</p>
+				<p class="muted">Set up your account below. It only takes a minute.</p>
 				{error && <div class="notice error">{error}</div>}
 				<form method="post" class="card">
 					<div class="field">
 						<label for="name">Your name</label>
 						<input id="name" name="name" type="text" required value={name} autofocus />
+					</div>
+					<div class="field">
+						<label for="email">Your email address</label>
+						<input id="email" name="email" type="email" required value={email} autocomplete="email" />
+						<p class="hint">You'll use this to sign in. If it's not quite right, correct it now.</p>
 					</div>
 					<div class="field">
 						<label for="password">Choose a password</label>

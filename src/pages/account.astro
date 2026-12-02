@@ -3,7 +3,7 @@ import Layout from '../layouts/Layout.astro';
 import PersonSelect from '../components/PersonSelect.astro';
 import { ROLE_LABELS, hashPassword, passwordProblem, verifyPassword } from '../lib/auth';
 import { get, run } from '../lib/db';
-import { id, str } from '../lib/forms';
+import { id, isEmail, str } from '../lib/forms';
 import { fullName, getPerson, listPeople } from '../lib/people';
 
 const user = Astro.locals.user!;
@@ -24,6 +24,16 @@ if (Astro.request.method === 'POST') {
 		const personId = id(form.get('person'));
 		run('UPDATE users SET person_id = ? WHERE id = ?', personId && getPerson(personId) ? personId : null, user.id);
 		return Astro.redirect('/account?saved=1');
+	} else if (action === 'email') {
+		const email = str(form, 'email').toLowerCase();
+		const stored = get<{ password_hash: string }>('SELECT password_hash FROM users WHERE id = ?', user.id)!;
+		if (!isEmail(email)) error = 'Please enter a valid email address.';
+		else if (!verifyPassword(String(form.get('current') ?? ''), stored.password_hash)) error = 'Current password is incorrect.';
+		else if (get('SELECT 1 FROM users WHERE email = ? AND id != ?', email, user.id)) error = 'Someone else already uses that email address.';
+		else {
+			run('UPDATE users SET email = ? WHERE id = ?', email, user.id);
+			return Astro.redirect('/account?saved=1');
+		}
 	} else if (action === 'password') {
 		const stored = get<{ password_hash: string }>('SELECT password_hash FROM users WHERE id = ?', user.id)!;
 		const password = String(form.get('password') ?? '');
@@ -80,6 +90,21 @@ import { SUPPORT_EMAIL } from '../lib/site';
 			)}
 			<div class="field"><PersonSelect name="person" people={listPeople()} /></div>
 			<button type="submit">Link</button>
+		</form>
+
+		<form method="post" class="card">
+			<h2>Email address</h2>
+			<input type="hidden" name="action" value="email" />
+			<p class="muted small" style="margin-top:0">You sign in with this. Your password is needed to change it.</p>
+			<div class="field">
+				<label for="new-email">Email</label>
+				<input id="new-email" name="email" type="email" required value={user.email} autocomplete="email" />
+			</div>
+			<div class="field">
+				<label for="email-current">Current password</label>
+				<input id="email-current" name="current" type="password" required autocomplete="current-password" />
+			</div>
+			<button type="submit">Change email</button>
 		</form>
 
 		<form method="post" class="card">
