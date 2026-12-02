@@ -17,6 +17,9 @@ pnpm-debug.log*
 .env
 .env.production
 
+# private deployment notes
+.deploy.md
+
 # macOS-specific files
 .DS_Store
 
