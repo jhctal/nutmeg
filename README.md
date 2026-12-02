@@ -46,11 +46,34 @@ On first visit you'll be asked to create the super admin account. Data is stored
 
 ## Deploying
 
-The cheapest option is a small Linux VPS (around $4–6/month: Hetzner, DigitalOcean, Vultr…), a Raspberry Pi at home, or any free-tier VM. Needs Node 22.13 or later.
+Nutmeg is one Node process plus one SQLite file. It needs Node 22.13 or later, a disk that persists between deploys, and HTTPS in front. There's no `.env` file: settings are environment variables, set wherever you host it.
+
+**`SITE_URL` must be set when building**, to the address people will use (for example `https://tree.example.com`). Behind a proxy, Astro only trusts the incoming address once it's listed. Without it, every form, including sign-in, is rejected as cross-site, and invite links point at `localhost`. On Railway, the default `*.up.railway.app` address is picked up automatically from `RAILWAY_PUBLIC_DOMAIN`.
+
+### Railway
+
+1. **New project → Deploy from GitHub repo**, and pick this repo. Railway detects pnpm and runs `pnpm install`, `pnpm build` and `pnpm start`.
+2. **Add a volume** to the service (right-click the service → Attach volume) mounted at `/data`. Without one, the database is wiped on every deploy.
+3. **Variables** (service → Variables):
+
+   | Variable | Value |
+   |---|---|
+   | `DATABASE_PATH` | `/data/family.db` |
+   | `HOST` | `0.0.0.0` (Railway can't reach the app otherwise) |
+   | `SETUP_TOKEN` | A long random string. You'll type it once when creating the super admin. |
+   | `SITE_URL` | Only if you add a custom domain, e.g. `https://tree.example.com`. |
+
+   Railway sets `PORT` itself. Changing a variable triggers a rebuild, which `SITE_URL` needs.
+4. **Settings → Networking → Generate domain** (or add your own). Open it, enter the `SETUP_TOKEN`, and create the super admin.
+5. **Set a spending cap:** Workspace → Usage → Set usage limits. Add a custom email alert and a hard limit. At the hard limit Railway takes the app offline until you raise it, so pick something comfortably above normal use (Nutmeg idles at well under the Hobby plan's included usage).
+
+### A small server (VPS)
+
+A Hetzner, DigitalOcean or Vultr server costs around £4–6/month at a fixed price.
 
 ```sh
 pnpm install --frozen-lockfile
-pnpm build
+SITE_URL=https://tree.example.com pnpm build
 DATABASE_PATH=/var/lib/nutmeg/family.db SETUP_TOKEN=some-secret PORT=4321 pnpm start
 ```
 
@@ -62,20 +85,21 @@ tree.example.com {
 }
 ```
 
-If you use nginx, pass the original host through (`proxy_set_header Host $host;`), otherwise Astro's cross-site form protection will reject form submissions.
+If you use nginx, pass the host and scheme through (`proxy_set_header Host $host;` and `proxy_set_header X-Forwarded-Proto $scheme;`).
 
 ### Environment variables
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `DATABASE_PATH` | `data/family.db` | Where the SQLite file lives. |
-| `PORT` / `HOST` | `4321` / `localhost` | Where the server listens. |
+| `SITE_URL` | — | The public address, e.g. `https://tree.example.com`. **Needed at build time** behind any proxy; see above. |
+| `DATABASE_PATH` | `data/family.db` | Where the SQLite file lives. Must be on persistent storage. |
+| `PORT` / `HOST` | `4321` / `localhost` | Where the server listens. Use `HOST=0.0.0.0` on Railway and in containers. |
 | `SETUP_TOKEN` | — | If set, creating the first super admin requires this code. Recommended, so nobody else can claim a fresh deployment. |
 | `COOKIE_SECURE` | `true` in production | Set to `false` only if testing a production build over plain HTTP. |
 
 ### Backups
 
-The super admin can download a JSON export from Settings. For a full backup, copy the database safely while the app runs:
+The super admin can download a JSON export from Settings. For a full backup, copy the database safely while the app runs (on Railway, Volumes also offer backups in the volume's settings):
 
 ```sh
 sqlite3 /var/lib/nutmeg/family.db ".backup /backups/family-$(date +%F).db"

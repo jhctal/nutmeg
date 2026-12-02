@@ -51,7 +51,7 @@ const v = (key: keyof PersonFields) => (values[key] ?? '') as string;
 		<div class="grid-2">
 			<div class="field">
 				<label for="birth_date">Date of birth</label>
-				<input id="birth_date" name="birth_date" type="text" inputmode="numeric" placeholder="YYYY-MM-DD" pattern="\d{4}(-\d{2}(-\d{2})?)?" value={v('birth_date')} />
+				<input id="birth_date" name="birth_date" type="text" inputmode="numeric" placeholder="YYYY-MM-DD" pattern="\d{4}(-\d{2}(-\d{2})?)?" maxlength="10" data-date title="Year, year and month, or full date, for example 1923, 1923-05 or 1923-05-14" value={v('birth_date')} />
 			</div>
 			<div class="field">
 				<label for="birth_place">Place of birth</label>
@@ -64,7 +64,7 @@ const v = (key: keyof PersonFields) => (values[key] ?? '') as string;
 		<div class="grid-2" id="death-fields">
 			<div class="field">
 				<label for="death_date">Date of death</label>
-				<input id="death_date" name="death_date" type="text" inputmode="numeric" placeholder="YYYY-MM-DD" pattern="\d{4}(-\d{2}(-\d{2})?)?" value={v('death_date')} />
+				<input id="death_date" name="death_date" type="text" inputmode="numeric" placeholder="YYYY-MM-DD" pattern="\d{4}(-\d{2}(-\d{2})?)?" maxlength="10" data-date title="Year, year and month, or full date, for example 1923, 1923-05 or 1923-05-14" value={v('death_date')} />
 			</div>
 			<div class="field">
 				<label for="death_place">Place of death</label>

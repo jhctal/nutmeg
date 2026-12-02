@@ -25,7 +25,7 @@ const { values = {}, submitLabel } = Astro.props;
 		</div>
 		<div class="field">
 			<label for="event_date">Date <span class="hint">(optional, e.g. for a reunion)</span></label>
-			<input id="event_date" name="event_date" type="text" inputmode="numeric" placeholder="YYYY-MM-DD" pattern="\d{4}(-\d{2}(-\d{2})?)?" value={values.event_date ?? ''} />
+			<input id="event_date" name="event_date" type="text" inputmode="numeric" placeholder="YYYY-MM-DD" pattern="\d{4}(-\d{2}(-\d{2})?)?" maxlength="10" data-date title="Year, year and month, or full date, for example 1923, 1923-05 or 1923-05-14" value={values.event_date ?? ''} />
 		</div>
 	</div>
 	<div class="field">
