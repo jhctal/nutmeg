@@ -1,6 +1,6 @@
 # Nutmeg
 
-Nutmeg is a small, private family tree app. Family members can browse the tree, open anyone's details, and suggest changes. Admins approve those changes before they show up.
+Nutmeg is a small, private family tree app. Support: nutmeg.familytree@gmail.com. Family members can browse the tree, open anyone's details, and suggest changes. Admins approve those changes before they show up.
 
 Built with Astro (server mode) and SQLite. SQLite comes built into Node, so it runs as a single small Node process with one database file and no other services.
 

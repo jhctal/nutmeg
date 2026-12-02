@@ -3,6 +3,7 @@ import Layout from '../layouts/Layout.astro';
 import { clearFailures, isLockedOut, recordFailure, startSession, verifyPassword } from '../lib/auth';
 import { get } from '../lib/db';
 import { safeNext, str } from '../lib/forms';
+import { SUPPORT_EMAIL } from '../lib/site';
 
 const next = safeNext(Astro.url.searchParams.get('next'));
 if (Astro.locals.user) return Astro.redirect(next);
@@ -36,7 +37,7 @@ if (Astro.request.method === 'POST') {
 
 <Layout title="Sign in" narrow>
 	<h1>Sign in</h1>
-	<p class="muted">Forgotten your password? Ask an admin for a reset link.</p>
+	<p class="muted">Forgotten your password? Ask an admin for a reset link, or email <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>.</p>
 	{error && <div class="notice error">{error}</div>}
 	<form method="post" class="card">
 		<div class="field">

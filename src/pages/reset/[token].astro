@@ -2,6 +2,7 @@
 import Layout from '../../layouts/Layout.astro';
 import { endAllSessions, findLink, hashPassword, passwordProblem, startSession, useLink } from '../../lib/auth';
 import { run, tx } from '../../lib/db';
+import { SUPPORT_EMAIL } from '../../lib/site';
 
 const token = Astro.params.token!;
 const link = findLink('reset', token);
@@ -45,7 +46,7 @@ if (link?.userId && Astro.request.method === 'POST') {
 		) : (
 			<>
 				<h1>Link expired</h1>
-				<p class="muted">This reset link has already been used or has expired. Ask an admin for a new one.</p>
+				<p class="muted">This reset link has already been used or has expired. Ask an admin for a new one, or email <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>.</p>
 				<a class="button" href="/login">Go to sign in</a>
 			</>
 		)

@@ -37,6 +37,7 @@ if (Astro.request.method === 'POST') {
 }
 if (Astro.url.searchParams.get('saved')) message = 'Saved.';
 const me = user.personId ? getPerson(user.personId) : null;
+import { SUPPORT_EMAIL } from '../lib/site';
 ---
 
 <Layout title="Account">
@@ -87,5 +88,13 @@ const me = user.personId ? getPerson(user.personId) : null;
 			</div>
 			<button type="submit">Change password</button>
 		</form>
+
+		<div class="card">
+			<h2>Help</h2>
+			<p class="muted small" style="margin-top:0">
+				Questions about the family tree itself are best asked of an admin. For problems with Nutmeg, like something not working or a
+				lost account, email <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>.
+			</p>
+		</div>
 	</div>
 </Layout>
