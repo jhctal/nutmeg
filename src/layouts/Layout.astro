@@ -4,6 +4,7 @@ import { ROLE_LABELS, isAdmin } from '../lib/auth';
 import { pendingCount } from '../lib/changes';
 import { getSetting } from '../lib/db';
 import { unreadCount } from '../lib/notifications';
+import { publicUrl } from '../lib/site';
 
 interface Props {
 	title?: string;
@@ -11,9 +12,17 @@ interface Props {
 	full?: boolean;
 	/** Narrow centred column (used by sign-in style pages). */
 	narrow?: boolean;
+	/** What a link to this page shows when shared in WhatsApp, Messages and the like. */
+	share?: { title: string; description: string };
 }
 
 const { title, full = false, narrow = false } = Astro.props;
+// Link previews never show family details: they're the same for every page,
+// apart from invites. Signed-out visitors (and link-preview fetchers) only reach sign-in pages anyway.
+const share = Astro.props.share ?? {
+	title: "Nutmeg: your family's private tree",
+	description: "See everyone in your family in one place, find out how you're related, and never miss a birthday.",
+};
 const user = Astro.locals.user;
 const path = Astro.url.pathname;
 const siteTitle = getSetting('site_title') || 'Nutmeg';
@@ -40,7 +49,21 @@ const current = (href: string) => (href === '/' ? path === '/' : path.startsWith
 		<meta charset="utf-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1" />
 		<link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+		<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+		<meta name="theme-color" content="#2f6b4f" />
 		<title>{title ? `${title} · ${siteTitle}` : siteTitle}</title>
+		<meta name="description" content={share.description} />
+		<meta property="og:type" content="website" />
+		<meta property="og:site_name" content="Nutmeg" />
+		<meta property="og:title" content={share.title} />
+		<meta property="og:description" content={share.description} />
+		<meta property="og:url" content={publicUrl(Astro.url.pathname, Astro.url)} />
+		<meta property="og:image" content={publicUrl('/og.jpg', Astro.url)} />
+		<meta property="og:image:type" content="image/jpeg" />
+		<meta property="og:image:width" content="1200" />
+		<meta property="og:image:height" content="630" />
+		<meta property="og:image:alt" content="Nutmeg logo next to a family tree drawn as rings of connected dots" />
+		<meta name="twitter:card" content="summary_large_image" />
 	</head>
 	<body class:list={[{ full }]}>
 		{
@@ -105,6 +128,7 @@ const current = (href: string) => (href === '/' ? path === '/' : path.startsWith
 
 <script>
 	import '../scripts/date-input';
+	import '../scripts/password-toggle';
 
 	// Any form with data-confirm asks first in a modal. data-confirm-button
 	// labels the confirm button (default "Delete"). Listening on the document

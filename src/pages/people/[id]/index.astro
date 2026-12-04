@@ -97,7 +97,7 @@ const details: [string, string | null][] = [
 	['Nickname', person.nickname],
 	['Birth surname', person.birth_family_name],
 	['Born', [formatDate(person.birth_date), person.birth_place].filter(Boolean).join(', ') || null],
-	['Died', person.deceased ? [formatDate(person.death_date) || 'Date unknown', person.death_place].filter(Boolean).join(', ') : null],
+	['Passed away', person.deceased ? [formatDate(person.death_date) || 'Date unknown', person.death_place].filter(Boolean).join(', ') : null],
 	['Age', age || null],
 	['Sex', person.sex ? person.sex[0].toUpperCase() + person.sex.slice(1) : null],
 	['Email', person.email],

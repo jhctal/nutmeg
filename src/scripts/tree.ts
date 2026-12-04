@@ -460,7 +460,7 @@ export function mountTree(root: HTMLElement, data: TreeData, startId: number | n
 		const rows: [string, string][] = [];
 		if (p.birth_family_name) rows.push(['Birth surname', p.birth_family_name]);
 		if (p.birth_date || p.birth_place) rows.push(['Born', [formatDate(p.birth_date), p.birth_place].filter(Boolean).join(', ')]);
-		if (p.deceased) rows.push(['Died', [formatDate(p.death_date) || 'Date unknown', p.death_place].filter(Boolean).join(', ')]);
+		if (p.deceased) rows.push(['Passed away', [formatDate(p.death_date) || 'Date unknown', p.death_place].filter(Boolean).join(', ')]);
 		if (p.age) rows.push(['Age', p.age]);
 		if (p.email) rows.push(['Email', p.email]);
 		if (p.phone) rows.push(['Phone', p.phone]);

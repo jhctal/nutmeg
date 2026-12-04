@@ -1,13 +1,16 @@
 ---
 import Layout from '../../layouts/Layout.astro';
+import PersonSelect from '../../components/PersonSelect.astro';
 import { ROLE_LABELS, canManage, createLink, endAllSessions, type Role } from '../../lib/auth';
 import { all, get, run } from '../../lib/db';
 import { id, isEmail, str } from '../../lib/forms';
+import { fullName, getPerson, listPeople } from '../../lib/people';
 
 const me = Astro.locals.user!;
 const superadmin = me.role === 'superadmin';
 let error = '';
 let link: { label: string; url: string } | null = null;
+let errorFor: number | null = null;
 
 interface UserRow {
 	id: number;
@@ -45,6 +48,20 @@ if (Astro.request.method === 'POST') {
 		);
 		if (r.changes) return Astro.redirect('/admin/users');
 		error = "You can't cancel that invite.";
+	} else if (target && (action === 'link' || action === 'unlink') && (target.id === me.id || canManage(me.role, target.role))) {
+		if (action === 'unlink') {
+			run('UPDATE users SET person_id = NULL WHERE id = ?', target.id);
+			return Astro.redirect(`/admin/users#user-${target.id}`);
+		}
+		const person = getPerson(id(form.get('person')) ?? 0);
+		const taken = person && get<{ name: string }>('SELECT name FROM users WHERE person_id = ? AND id != ?', person.id, target.id);
+		errorFor = target.id;
+		if (!person) error = `Choose who ${target.name} is in the tree.`;
+		else if (taken) error = `${fullName(person)} is already linked to ${taken.name}'s account. Unlink them first.`;
+		else {
+			run('UPDATE users SET person_id = ? WHERE id = ?', person.id, target.id);
+			return Astro.redirect(`/admin/users#user-${target.id}`);
+		}
 	} else if (!target || !canManage(me.role, target.role)) {
 		error = "You can't manage that account.";
 	} else if (action === 'reset') {
@@ -68,7 +85,7 @@ const users = all<UserRow>(
 	`SELECT u.id, u.email, u.name, u.role, u.disabled, u.person_id,
 	        p.given_names || COALESCE(' ' || p.family_name, '') AS person_name
 	 FROM users u LEFT JOIN people p ON p.id = u.person_id
-	 ORDER BY CASE u.role WHEN 'superadmin' THEN 0 WHEN 'admin' THEN 1 ELSE 2 END, u.name`,
+	 ORDER BY CASE u.role WHEN 'superadmin' THEN 0 WHEN 'admin' THEN 1 ELSE 2 END, u.name COLLATE NOCASE`,
 );
 const invites = all<{ token_hash: string; email: string; role: Role; expires_at: number; by: string | null }>(
 	`SELECT t.token_hash, t.email, t.role, t.expires_at, u.name AS by FROM tokens t
@@ -76,6 +93,7 @@ const invites = all<{ token_hash: string; email: string; role: Role; expires_at:
 	 WHERE t.kind = 'invite' AND t.used_at IS NULL AND t.expires_at > ? ORDER BY t.created_at DESC`,
 	Date.now(),
 );
+const people = listPeople();
 import { publicUrl } from '../../lib/site';
 ---
 
@@ -89,7 +107,7 @@ import { publicUrl } from '../../lib/site';
 		</div>
 	</div>
 
-	{error && <div class="notice error">{error}</div>}
+	{error && !errorFor && <div class="notice error">{error}</div>}
 	{
 		link && (
 			<div class="notice">
@@ -157,7 +175,7 @@ import { publicUrl } from '../../lib/site';
 			<thead><tr><th>Name</th><th>Role</th><th>In tree as</th><th>Actions</th></tr></thead>
 			<tbody>
 				{users.map((u) => (
-					<tr>
+					<tr id={`user-${u.id}`}>
 						<td>
 							{u.name} {u.disabled ? <span class="pill rejected">disabled</span> : null}
 							<div class="muted small">{u.email}</div>
@@ -176,7 +194,29 @@ import { publicUrl } from '../../lib/site';
 								ROLE_LABELS[u.role]
 							)}
 						</td>
-						<td>{u.person_id ? <a href={`/people/${u.person_id}`}>{u.person_name}</a> : <span class="muted">—</span>}</td>
+						<td class="in-tree">
+							{u.person_id ? <a href={`/people/${u.person_id}`}>{u.person_name}</a> : <span class="muted">Not linked</span>}
+							{(u.id === me.id || canManage(me.role, u.role)) && (
+								<details class="link-person" open={errorFor === u.id}>
+									<summary>{u.person_id ? 'Change' : 'Link to a person'}</summary>
+									{errorFor === u.id && <div class="notice error small">{error}</div>}
+									<form method="post">
+										<input type="hidden" name="action" value="link" />
+										<input type="hidden" name="id" value={u.id} />
+										<label class="small" for={`person-${u.id}`}>Who is {u.name} in the tree?</label>
+										<PersonSelect name="person" id={`person-${u.id}`} people={people} selected={u.person_id} />
+										<button type="submit" class="small primary">Link</button>
+									</form>
+									{u.person_id && (
+										<form method="post" data-confirm={`Unlink ${u.name} from ${u.person_name}? Their account stays; it just won't be connected to anyone in the tree.`} data-confirm-button="Unlink">
+											<input type="hidden" name="action" value="unlink" />
+											<input type="hidden" name="id" value={u.id} />
+											<button type="submit" class="link-button danger small">Unlink</button>
+										</form>
+									)}
+								</details>
+							)}
+						</td>
 						<td>
 							{canManage(me.role, u.role) && (
 								<div class="row">
@@ -208,6 +248,35 @@ import { publicUrl } from '../../lib/site';
 		</table>
 	</div>
 </Layout>
+
+<style>
+	.in-tree {
+		min-width: 13rem;
+	}
+
+	.link-person summary {
+		cursor: pointer;
+		color: var(--accent);
+		font-weight: 600;
+		font-size: 0.85rem;
+		width: fit-content;
+	}
+
+	.link-person form {
+		display: grid;
+		gap: 0.4rem;
+		margin-top: 0.5rem;
+		justify-items: start;
+	}
+
+	.link-person select {
+		width: 100%;
+	}
+
+	.link-person .notice {
+		margin: 0.5rem 0 0;
+	}
+</style>
 
 <script>
 	document.getElementById('copy-link')?.addEventListener('click', (e) => {

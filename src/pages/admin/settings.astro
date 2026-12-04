@@ -1,9 +1,10 @@
 ---
 import Layout from '../../layouts/Layout.astro';
+import PersonSelect from '../../components/PersonSelect.astro';
 import { BackupError, importBackup } from '../../lib/backup';
 import { getSetting, setSetting } from '../../lib/db';
 import { id, str } from '../../lib/forms';
-import { fullName, getPerson, listPeople } from '../../lib/people';
+import { getPerson, listPeople } from '../../lib/people';
 
 const user = Astro.locals.user!;
 if (user.role !== 'superadmin') return new Response('Forbidden', { status: 403 });
@@ -57,10 +58,7 @@ const people = listPeople();
 		</div>
 		<div class="field">
 			<label for="home_person">Start the tree at</label>
-			<select id="home_person" name="home_person">
-				<option value="">Nobody in particular</option>
-				{people.map((p) => <option value={p.id} selected={p.id === homeId}>{fullName(p)}</option>)}
-			</select>
+			<PersonSelect name="home_person" id="home_person" people={people} required={false} placeholder="Nobody in particular" selected={homeId} />
 			<span class="hint">Who the tree centres on for people who haven't linked themselves, e.g. your great-grandmother.</span>
 		</div>
 		<button class="primary" type="submit">Save</button>

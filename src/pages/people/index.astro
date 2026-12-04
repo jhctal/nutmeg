@@ -1,12 +1,23 @@
 ---
 import Layout from '../../layouts/Layout.astro';
 import Done from '../../components/Done.astro';
-import { formatDate, fullName, listPeople } from '../../lib/people';
+import { NAME_ORDER_COOKIE, listName, listPeople, nameOrder, sortPeople, type NameOrder } from '../../lib/people';
+
+// Choosing a sort order remembers it, and it applies to every list of people.
+const sortParam = Astro.url.searchParams.get('sort');
+if (sortParam === 'first' || sortParam === 'surname') {
+	Astro.cookies.set(NAME_ORDER_COOKIE, sortParam, { path: '/', maxAge: 365 * 24 * 3600, sameSite: 'lax' });
+}
+const order: NameOrder = sortParam === 'first' || sortParam === 'surname' ? sortParam : nameOrder(Astro.cookies);
 
 const q = (Astro.url.searchParams.get('q') ?? '').trim().toLowerCase();
-const people = listPeople().filter(
-	(p) => !q || [p.given_names, p.family_name, p.birth_family_name, p.nickname].some((s) => s?.toLowerCase().includes(q)),
+const people = sortPeople(
+	listPeople().filter(
+		(p) => !q || [p.given_names, p.family_name, p.birth_family_name, p.nickname].some((s) => s?.toLowerCase().includes(q)),
+	),
+	order,
 );
+const sortHref = (o: NameOrder) => `/people?${new URLSearchParams({ ...(q && { q }), sort: o })}`;
 ---
 
 <Layout title="People">
@@ -16,6 +27,11 @@ const people = listPeople().filter(
 			<p class="muted">{people.length} {people.length === 1 ? 'person' : 'people'}{q && ` matching “${q}”`}</p>
 		</div>
 		<div class="row">
+			<div class="segmented" role="group" aria-label="Sort by">
+				<span class="muted small">Sort by</span>
+				<a href={sortHref('first')} aria-current={order === 'first' ? 'true' : undefined}>First name</a>
+				<a href={sortHref('surname')} aria-current={order === 'surname' ? 'true' : undefined}>Surname</a>
+			</div>
 			<form class="row" method="get">
 				<input type="search" name="q" placeholder="Search names" value={q} />
 			</form>
@@ -24,29 +40,36 @@ const people = listPeople().filter(
 	</div>
 	<Done />
 	{people.length > 0 && <p class="muted small">To add someone, open a relative and choose add parent, partner or child.</p>}
-	<div class="card table-wrap">
-		<table>
-			<thead>
-				<tr><th>Name</th><th>Born</th><th>Died</th></tr>
-			</thead>
-			<tbody>
-				{
-					people.map((p) => (
-						<tr>
-							<td>
-								<span class:list={['sex-dot', p.sex]} />
-								<a href={`/people/${p.id}`}>{fullName(p)}</a>
-								{p.nickname && <span class="muted"> “{p.nickname}”</span>}
-							</td>
-							<td>{formatDate(p.birth_date)}</td>
-							<td>{p.deceased ? formatDate(p.death_date) || 'Deceased' : ''}</td>
-						</tr>
-					))
-				}
-				{people.length === 0 && (
-					<tr><td colspan="3" class="muted">No one here yet.</td></tr>
-				)}
-			</tbody>
-		</table>
-	</div>
+	{
+		people.length > 0 ? (
+			<ul class="card everyone-list">
+				{people.map((p) => (
+					<li>
+						<span class:list={['sex-dot', p.sex]} />
+						<a href={`/people/${p.id}`}>{listName(p, order)}</a>
+						{p.nickname && <span class="muted"> “{p.nickname}”</span>}
+					</li>
+				))}
+			</ul>
+		) : (
+			<p class="card muted">No one here yet.</p>
+		)
+	}
 </Layout>
+
+<style>
+	.everyone-list {
+		list-style: none;
+		margin: 0;
+		padding: 0.25rem 1.25rem;
+	}
+
+	.everyone-list li {
+		padding: 0.7rem 0;
+		border-bottom: 1px solid var(--border);
+	}
+
+	.everyone-list li:last-child {
+		border-bottom: 0;
+	}
+</style>

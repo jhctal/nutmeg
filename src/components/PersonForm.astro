@@ -61,13 +61,13 @@ const v = (key: keyof PersonFields) => (values[key] ?? '') as string;
 		<div class="field">
 			<label class="check"><input type="checkbox" name="deceased" value="1" checked={!!values.deceased} id="deceased" /> Deceased</label>
 		</div>
-		<div class="grid-2" id="death-fields">
+		<div class="grid-2" id="death-fields" hidden={!values.deceased}>
 			<div class="field">
-				<label for="death_date">Date of death</label>
+				<label for="death_date">Date of passing</label>
 				<input id="death_date" name="death_date" type="text" inputmode="numeric" placeholder="YYYY-MM-DD" pattern="\d{4}(-\d{2}(-\d{2})?)?" maxlength="10" data-date title="Year, year and month, or full date, for example 1923, 1923-05 or 1923-05-14" value={v('death_date')} />
 			</div>
 			<div class="field">
-				<label for="death_place">Place of death</label>
+				<label for="death_place">Place of passing</label>
 				<input id="death_place" name="death_place" type="text" value={v('death_place')} />
 			</div>
 		</div>

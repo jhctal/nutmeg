@@ -1,3 +1,4 @@
+import type { AstroCookies } from 'astro';
 import { all, get } from './db';
 
 export type Sex = 'female' | 'male' | 'other';
@@ -48,8 +49,8 @@ export const FIELD_LABELS: Record<keyof PersonFields, string> = {
 	birth_date: 'Date of birth',
 	birth_place: 'Place of birth',
 	deceased: 'Deceased',
-	death_date: 'Date of death',
-	death_place: 'Place of death',
+	death_date: 'Date of passing',
+	death_place: 'Place of passing',
 	email: 'Email',
 	phone: 'Phone',
 	notes: 'Notes',
@@ -150,8 +151,9 @@ export function parsePersonForm(form: FormData): { data: PersonFields; errors: s
 		birth_date: text('birth_date'),
 		birth_place: text('birth_place'),
 		deceased: form.get('deceased') ? 1 : 0,
-		death_date: text('death_date'),
-		death_place: text('death_place'),
+		// Death details only count for someone marked deceased (the fields are hidden otherwise).
+		death_date: form.get('deceased') ? text('death_date') : null,
+		death_place: form.get('deceased') ? text('death_place') : null,
 		email: text('email'),
 		phone: text('phone'),
 		notes: text('notes'),
@@ -164,7 +166,7 @@ export function parsePersonForm(form: FormData): { data: PersonFields; errors: s
 	}
 	if (data.death_date || data.death_place) data.deceased = 1;
 	if (data.birth_date && data.death_date && data.death_date < data.birth_date) {
-		errors.push('Date of death is before date of birth.');
+		errors.push('Date of passing is before date of birth.');
 	}
 	if (data.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(data.email)) errors.push('Email address looks wrong.');
 	return { data, errors };
@@ -176,8 +178,32 @@ export function getPerson(id: number) {
 	return get<Person>('SELECT * FROM people WHERE id = ?', id) ?? null;
 }
 
+// ---------- name order ----------
+
+/** How lists of people are sorted: by first name, or by surname. Each person picks on the People page. */
+export type NameOrder = 'first' | 'surname';
+export const NAME_ORDER_COOKIE = 'name_order';
+
+export const nameOrder = (cookies: AstroCookies): NameOrder =>
+	cookies.get(NAME_ORDER_COOKIE)?.value === 'surname' ? 'surname' : 'first';
+
+/** The name as it appears in a list sorted this way: "Ivy Latch", or "Latch, Ivy". */
+export function listName(p: Pick<PersonFields, 'given_names' | 'family_name'>, order: NameOrder) {
+	return order === 'surname' && p.family_name ? `${p.family_name}, ${p.given_names}` : fullName(p);
+}
+
+const collator = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true });
+
+/** Sorts alphabetically by the name as shown, then oldest first for people with the same name. */
+export function sortPeople<T extends Person>(people: T[], order: NameOrder) {
+	return [...people].sort(
+		(a, b) => collator.compare(listName(a, order), listName(b, order)) || (a.birth_date ?? '').localeCompare(b.birth_date ?? ''),
+	);
+}
+
+/** Everyone, in alphabetical order of their name as shown (first name first). */
 export function listPeople() {
-	return all<Person>('SELECT * FROM people ORDER BY family_name COLLATE NOCASE, given_names COLLATE NOCASE');
+	return all<Person>('SELECT * FROM people ORDER BY given_names COLLATE NOCASE, family_name COLLATE NOCASE, birth_date');
 }
 
 export function getParents(id: number) {

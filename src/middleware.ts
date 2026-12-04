@@ -2,7 +2,7 @@ import { defineMiddleware } from 'astro:middleware';
 import { SESSION_COOKIE, isAdmin, sessionUser } from './lib/auth';
 import { get } from './lib/db';
 
-const PUBLIC_PATHS = ['/login', '/setup', '/invite/', '/reset/'];
+const PUBLIC_PATHS = ['/login', '/setup', '/recover', '/invite/', '/reset/'];
 
 // Once someone has signed up the app is set up for good, so cache it.
 let setUp = false;
