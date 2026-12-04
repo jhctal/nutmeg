@@ -1,0 +1,86 @@
+---
+import { createHash, timingSafeEqual } from 'node:crypto';
+import Layout from '../layouts/Layout.astro';
+import { clearFailures, endAllSessions, hashPassword, isLockedOut, passwordProblem, recordFailure, startSession } from '../lib/auth';
+import { get, run, tx } from '../lib/db';
+import { str } from '../lib/forms';
+import { SUPPORT_EMAIL } from '../lib/site';
+
+// Password recovery for the super admin, who has nobody above them to send a
+// reset link. Proving you can see the server's SETUP_TOKEN (in the hosting
+// dashboard) stands in for that. Without a SETUP_TOKEN this page is switched off.
+const setupToken = process.env.SETUP_TOKEN;
+const digest = (s: string) => createHash('sha256').update(s).digest();
+const tokenMatches = (given: string) => !!setupToken && timingSafeEqual(digest(given), digest(setupToken));
+
+let error = '';
+let email = Astro.locals.user?.role === 'superadmin' ? Astro.locals.user.email : '';
+
+if (setupToken && Astro.request.method === 'POST') {
+	const form = await Astro.request.formData();
+	email = str(form, 'email').toLowerCase();
+	const key = `recover:${Astro.clientAddress}`;
+	const owner = get<{ id: number }>("SELECT id FROM users WHERE email = ? AND role = 'superadmin'", email);
+
+	if (isLockedOut(key)) error = 'Too many attempts. Please wait 15 minutes and try again.';
+	else if (!owner || !tokenMatches(str(form, 'token'))) {
+		recordFailure(key);
+		error = "That email or setup code isn't right.";
+	} else {
+		const password = String(form.get('password') ?? '');
+		error = passwordProblem(password, String(form.get('confirm') ?? '')) ?? '';
+		if (!error) {
+			clearFailures(key);
+			tx(() => {
+				run('UPDATE users SET password_hash = ? WHERE id = ?', hashPassword(password), owner.id);
+				// Sign out everywhere else, in case someone else knows the old password.
+				endAllSessions(owner.id);
+			});
+			startSession(Astro.cookies, owner.id);
+			return Astro.redirect('/account?saved=password#signing-in');
+		}
+	}
+}
+---
+
+<Layout title="Recover super admin" narrow>
+	<h1>Forgotten your password?</h1>
+	{
+		setupToken ? (
+			<>
+				<p class="muted">
+					This is for the site's super admin. Everyone else should ask an admin for a reset link.
+				</p>
+				<p class="muted">
+					You'll need the setup code: the <strong>SETUP_TOKEN</strong> variable in your hosting dashboard (on Railway, the
+					service's Variables tab).
+				</p>
+				{error && <div class="notice error">{error}</div>}
+				<form method="post" class="card">
+					<div class="field">
+						<label for="email">Your email</label>
+						<input id="email" name="email" type="email" required autocomplete="username" value={email} />
+					</div>
+					<div class="field">
+						<label for="token">Setup code</label>
+						<input id="token" name="token" type="password" required autocomplete="off" />
+					</div>
+					<div class="field">
+						<label for="password">New password</label>
+						<input id="password" name="password" type="password" required minlength="8" autocomplete="new-password" />
+						<p class="hint">At least 8 characters.</p>
+					</div>
+					<div class="field">
+						<label for="confirm">New password again</label>
+						<input id="confirm" name="confirm" type="password" required minlength="8" autocomplete="new-password" />
+					</div>
+					<button class="primary" type="submit">Set new password</button>
+				</form>
+			</>
+		) : (
+			<p class="muted">
+				Ask an admin for a reset link, or email <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>.
+			</p>
+		)
+	}
+</Layout>

@@ -119,6 +119,8 @@ export interface LinkToken {
 	email: string | null;
 	role: Role | null;
 	userId: number | null;
+	/** Name of the admin who made the link, for the invite's share preview. */
+	createdByName: string | null;
 }
 
 const LINK_TTL_HOURS: Record<LinkKind, number> = { invite: 7 * 24, reset: 24 };
@@ -152,7 +154,8 @@ export function createLink(
 export function findLink(kind: LinkKind, token: string): LinkToken | null {
 	return (
 		get<LinkToken>(
-			`SELECT kind, email, role, user_id AS userId FROM tokens
+			`SELECT kind, email, role, user_id AS userId,
+			 (SELECT name FROM users WHERE id = tokens.created_by) AS createdByName FROM tokens
 			 WHERE token_hash = ? AND kind = ? AND used_at IS NULL AND expires_at > ?`,
 			sha256(token),
 			kind,

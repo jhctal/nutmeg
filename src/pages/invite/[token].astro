@@ -40,7 +40,16 @@ if (invite && Astro.request.method === 'POST') {
 }
 ---
 
-<Layout title="Accept invite" narrow>
+<Layout
+	title="Accept invite"
+	narrow
+	share={{
+		title: invite?.createdByName
+			? `${invite.createdByName.split(' ')[0]} has invited you to join the family tree`
+			: "You're invited to join the family tree",
+		description: "Tap to set up your account on Nutmeg, your family's private tree. It only takes a minute.",
+	}}
+>
 	{
 		invite ? (
 			<>

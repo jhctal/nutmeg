@@ -2,143 +2,372 @@
 import Layout from '../layouts/Layout.astro';
 import PersonSelect from '../components/PersonSelect.astro';
 import { ROLE_LABELS, hashPassword, passwordProblem, verifyPassword } from '../lib/auth';
-import { get, run } from '../lib/db';
+import { all, get, run } from '../lib/db';
 import { id, isEmail, str } from '../lib/forms';
-import { fullName, getPerson, listPeople } from '../lib/people';
+import { fullName, getPerson, lifespan, listPeople } from '../lib/people';
+import { SUPPORT_EMAIL } from '../lib/site';
+
+type Section = 'link' | 'name' | 'email' | 'password';
+const SAVED: Record<Section, string> = {
+	link: "Done. You're linked to the tree.",
+	name: 'Your name has been saved.',
+	email: 'Your email address has been changed. Use the new one next time you sign in.',
+	password: 'Your password has been changed.',
+};
 
 const user = Astro.locals.user!;
+// Messages show inside the section they're about, not at the top of the page.
+let errorIn: Section | null = null;
 let error = '';
-let message = Astro.url.searchParams.get('welcome') ? 'Welcome! Your account is ready.' : '';
+// Keep what they typed if something else was wrong.
+let typedEmail = '';
+const fail = (section: Section, message: string) => {
+	errorIn = section;
+	error = message;
+};
 
 if (Astro.request.method === 'POST') {
 	const form = await Astro.request.formData();
 	const action = str(form, 'action');
 	if (action === 'profile') {
 		const name = str(form, 'name');
-		if (!name) error = 'Name is required.';
+		if (!name) fail('name', 'Please enter your name.');
 		else {
 			run('UPDATE users SET name = ? WHERE id = ?', name, user.id);
-			return Astro.redirect('/account?saved=1');
+			return Astro.redirect('/account?saved=name#name');
 		}
 	} else if (action === 'link') {
 		const personId = id(form.get('person'));
-		run('UPDATE users SET person_id = ? WHERE id = ?', personId && getPerson(personId) ? personId : null, user.id);
-		return Astro.redirect('/account?saved=1');
+		const taken = personId && get<{ name: string }>('SELECT name FROM users WHERE person_id = ? AND id != ?', personId, user.id);
+		if (!personId || !getPerson(personId)) fail('link', 'Please choose yourself from the list.');
+		else if (taken) fail('link', `That person is already linked to ${taken.name}'s account. If that's a mistake, ask an admin to sort it out.`);
+		else {
+			run('UPDATE users SET person_id = ? WHERE id = ?', personId, user.id);
+			return Astro.redirect('/account?saved=link#link');
+		}
 	} else if (action === 'email') {
 		const email = str(form, 'email').toLowerCase();
+		typedEmail = email;
 		const stored = get<{ password_hash: string }>('SELECT password_hash FROM users WHERE id = ?', user.id)!;
-		if (!isEmail(email)) error = 'Please enter a valid email address.';
-		else if (!verifyPassword(String(form.get('current') ?? ''), stored.password_hash)) error = 'Current password is incorrect.';
-		else if (get('SELECT 1 FROM users WHERE email = ? AND id != ?', email, user.id)) error = 'Someone else already uses that email address.';
+		if (!isEmail(email)) fail('email', 'Please enter a valid email address.');
+		else if (!verifyPassword(String(form.get('current') ?? ''), stored.password_hash)) fail('email', 'That password isn’t right. Please try again.');
+		else if (get('SELECT 1 FROM users WHERE email = ? AND id != ?', email, user.id)) fail('email', 'Someone else already uses that email address.');
 		else {
 			run('UPDATE users SET email = ? WHERE id = ?', email, user.id);
-			return Astro.redirect('/account?saved=1');
+			return Astro.redirect('/account?saved=email#signing-in');
 		}
 	} else if (action === 'password') {
 		const stored = get<{ password_hash: string }>('SELECT password_hash FROM users WHERE id = ?', user.id)!;
 		const password = String(form.get('password') ?? '');
-		if (!verifyPassword(String(form.get('current') ?? ''), stored.password_hash)) error = 'Current password is incorrect.';
-		else error = passwordProblem(password, String(form.get('confirm') ?? '')) ?? '';
-		if (!error) {
-			run('UPDATE users SET password_hash = ? WHERE id = ?', hashPassword(password), user.id);
-			return Astro.redirect('/account?saved=1');
+		if (!verifyPassword(String(form.get('current') ?? ''), stored.password_hash)) fail('password', 'Your current password isn’t right. Please try again.');
+		else {
+			const problem = passwordProblem(password, String(form.get('confirm') ?? ''));
+			if (problem) fail('password', problem);
+			else {
+				run('UPDATE users SET password_hash = ? WHERE id = ?', hashPassword(password), user.id);
+				return Astro.redirect('/account?saved=password#signing-in');
+			}
 		}
 	}
 }
-if (Astro.url.searchParams.get('saved')) message = 'Saved.';
+
+const savedParam = Astro.url.searchParams.get('saved') as Section | null;
+const saved = savedParam && savedParam in SAVED ? savedParam : null;
+const welcome = !!Astro.url.searchParams.get('welcome');
 const me = user.personId ? getPerson(user.personId) : null;
-import { SUPPORT_EMAIL } from '../lib/site';
+// People already linked to someone else's account can't be chosen again.
+const takenIds = all<{ person_id: number }>('SELECT person_id FROM users WHERE person_id IS NOT NULL AND id != ?', user.id).map((r) => r.person_id);
+const people = listPeople().filter((p) => !takenIds.includes(p.id));
+
+// If their account name matches exactly one person, offer them with a single tap.
+const norm = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/\s+/g, ' ').trim();
+const matches = me ? [] : people.filter((p) => norm(fullName(p)) === norm(user.name));
+const suggestion = matches.length === 1 ? matches[0] : null;
+
+const notice = (section: Section) =>
+	errorIn === section ? { kind: 'error', text: error } : saved === section ? { kind: 'ok', text: SAVED[section] } : null;
+const linkNotice = notice('link');
+const nameNotice = notice('name');
+const emailNotice = notice('email');
+const passwordNotice = notice('password');
 ---
 
 <Layout title="Account">
-	<div class="page-head">
-		<div>
-			<h1>Your account</h1>
-			<p class="muted">{user.email} · {ROLE_LABELS[user.role]}</p>
-		</div>
-	</div>
-	{message && <div class="notice">{message}</div>}
-	{error && <div class="notice error">{error}</div>}
+	<div class="account">
+		<h1>Your account</h1>
+		<p class="muted">Signed in as {user.email} · {ROLE_LABELS[user.role]}</p>
+		{welcome && <div class="notice">Welcome! Your account is ready. Start by finding yourself in the tree below.</div>}
 
-	<div class="grid-2">
-		<form method="post" class="card">
-			<h2>Profile</h2>
-			<input type="hidden" name="action" value="profile" />
-			<div class="field">
-				<label for="name">Name</label>
-				<input id="name" name="name" type="text" required value={user.name} />
-			</div>
-			<button type="submit">Save</button>
-		</form>
+		<section class:list={['card', 'link-card', { unlinked: !me }]} id="link" aria-labelledby="link-title">
+			<h2 id="link-title">You in the tree</h2>
+			{linkNotice && <div class:list={['notice', { error: linkNotice.kind === 'error' }]}>{linkNotice.text}</div>}
 
-		<form method="post" class="card link-card" id="link">
-			<h2>You in the tree</h2>
-			<input type="hidden" name="action" value="link" />
-			{me ? (
-				<p class="muted small" style="margin-top:0">
-					You're linked to <a href={`/people/${me.id}`}>{fullName(me)}</a>. Nutmeg uses this to show how everyone is related to you,
-					and the tree opens on you. Wrong person? Choose the right one below.
-				</p>
-			) : (
-				<>
-					<p style="margin-top:0">Pick yourself from the list so Nutmeg knows which person in the tree is you.</p>
-					<p class="muted small">
-						Then it can tell you how everyone is related to you, like "your great-aunt" or "your second cousin", and the tree
-						will open on you. Not in the tree yet? Ask a relative to add you, or add yourself from your parent's page.
-					</p>
-				</>
-			)}
-			<div class="field"><PersonSelect name="person" people={listPeople()} /></div>
-			<button type="submit">Link</button>
-		</form>
+			{
+				me ? (
+					<>
+						<div class="linked-person">
+							<span class:list={['sex-dot', me.sex]} />
+							<div>
+								<strong>{fullName(me)}</strong>
+								{lifespan(me) && <span class="muted small"> {lifespan(me)}</span>}
+								<div class="muted small">This is you in the family tree.</div>
+							</div>
+							<a class="button" href={`/?focus=${me.id}`}>Show in tree</a>
+						</div>
+						<p class="muted small">
+							Nutmeg uses this to tell you how everyone is related to you, and the tree opens on you.
+						</p>
+						<details class="change" open={errorIn === 'link'}>
+							<summary>Not you? Choose someone else</summary>
+							<form method="post" class="change-form">
+								<input type="hidden" name="action" value="link" />
+								<div class="field">
+									<label for="person">Find yourself in the list</label>
+									<PersonSelect name="person" id="person" people={people} />
+								</div>
+								<button type="submit" class="primary">Link me to this person</button>
+							</form>
+						</details>
+					</>
+				) : (
+					<>
+						<p class="lead">
+							Show Nutmeg which person in the family tree is you. Then it can tell you how everyone is related to you, like
+							"your great-aunt", and the tree will open on you.
+						</p>
+						{suggestion && (
+							<form method="post" class="suggestion">
+								<input type="hidden" name="action" value="link" />
+								<input type="hidden" name="person" value={suggestion.id} />
+								<div>
+									<div class="muted small">Is this you?</div>
+									<strong>{fullName(suggestion)}</strong>
+									{lifespan(suggestion) && <span class="muted small"> {lifespan(suggestion)}</span>}
+								</div>
+								<button type="submit" class="primary">Yes, this is me</button>
+							</form>
+						)}
+						<form method="post">
+							<input type="hidden" name="action" value="link" />
+							<div class="field">
+								<label for="person">{suggestion ? 'Not you? Find yourself in the list' : 'Find yourself in the list'}</label>
+								<PersonSelect name="person" id="person" people={people} />
+							</div>
+							<button type="submit" class:list={[{ primary: !suggestion }]}>Link me to this person</button>
+						</form>
+						<p class="muted small">
+							Not in the tree yet? Ask a relative or an admin to add you, then come back here.
+						</p>
+					</>
+				)
+			}
+		</section>
 
-		<form method="post" class="card">
-			<h2>Email address</h2>
-			<input type="hidden" name="action" value="email" />
-			<p class="muted small" style="margin-top:0">You sign in with this. Your password is needed to change it.</p>
-			<div class="field">
-				<label for="new-email">Email</label>
-				<input id="new-email" name="email" type="email" required value={user.email} autocomplete="email" />
-			</div>
-			<div class="field">
-				<label for="email-current">Current password</label>
-				<input id="email-current" name="current" type="password" required autocomplete="current-password" />
-			</div>
-			<button type="submit">Change email</button>
-		</form>
+		<section class="card" id="name" aria-labelledby="name-title">
+			<h2 id="name-title">Your name</h2>
+			{nameNotice && <div class:list={['notice', { error: nameNotice.kind === 'error' }]}>{nameNotice.text}</div>}
+			<form method="post" class="inline-form">
+				<input type="hidden" name="action" value="profile" />
+				<label class="visually-hidden" for="name-input">Your name</label>
+				<input id="name-input" name="name" type="text" required value={user.name} autocomplete="name" />
+				<button type="submit">Save name</button>
+			</form>
+			<p class="muted small">This is how you appear to admins and in the change history.</p>
+		</section>
 
-		<form method="post" class="card">
-			<h2>Change password</h2>
-			<input type="hidden" name="action" value="password" />
-			<div class="field">
-				<label for="current">Current password</label>
-				<input id="current" name="current" type="password" required autocomplete="current-password" />
-			</div>
-			<div class="field">
-				<label for="password">New password</label>
-				<input id="password" name="password" type="password" required minlength="8" autocomplete="new-password" />
-			</div>
-			<div class="field">
-				<label for="confirm">Confirm new password</label>
-				<input id="confirm" name="confirm" type="password" required minlength="8" autocomplete="new-password" />
-			</div>
-			<button type="submit">Change password</button>
-		</form>
+		<section class="card" id="signing-in" aria-labelledby="signin-title">
+			<h2 id="signin-title">Signing in</h2>
 
-		<div class="card">
-			<h2>Help</h2>
-			<p class="muted small" style="margin-top:0">
-				Questions about the family tree itself are best asked of an admin. For problems with Nutmeg, like something not working or a
-				lost account, email <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>.
+			<div class="setting">
+				<div>
+					<div class="muted small">Email address</div>
+					<strong>{user.email}</strong>
+				</div>
+			</div>
+			{emailNotice && <div class:list={['notice', { error: emailNotice.kind === 'error' }]}>{emailNotice.text}</div>}
+			<details class="change" open={errorIn === 'email'}>
+				<summary>Change email address</summary>
+				<form method="post" class="change-form">
+					<input type="hidden" name="action" value="email" />
+					<div class="field">
+						<label for="new-email">New email address</label>
+						<input id="new-email" name="email" type="email" required autocomplete="email" value={typedEmail} />
+					</div>
+					<div class="field">
+						<label for="email-current">Your password</label>
+						<input id="email-current" name="current" type="password" required autocomplete="current-password" />
+						<p class="hint">To keep your account safe, we need your password to change your email.</p>
+					</div>
+					<button type="submit" class="primary">Change email address</button>
+				</form>
+			</details>
+
+			<div class="setting">
+				<div>
+					<div class="muted small">Password</div>
+					<strong aria-label="hidden">••••••••</strong>
+					<div class="muted small">
+						For your safety it's stored scrambled, so nobody can look it up, not even admins. If you've forgotten it,
+						{user.role === 'superadmin' ? <> <a href="/recover">reset it with your setup code</a>.</> : ' ask an admin for a reset link.'}
+					</div>
+				</div>
+			</div>
+			{passwordNotice && <div class:list={['notice', { error: passwordNotice.kind === 'error' }]}>{passwordNotice.text}</div>}
+			<details class="change" open={errorIn === 'password'}>
+				<summary>Change password</summary>
+				<form method="post" class="change-form">
+					<input type="hidden" name="action" value="password" />
+					<div class="field">
+						<label for="current">Current password</label>
+						<input id="current" name="current" type="password" required autocomplete="current-password" />
+					</div>
+					<div class="field">
+						<label for="password">New password</label>
+						<input id="password" name="password" type="password" required minlength="8" autocomplete="new-password" />
+						<p class="hint">At least 8 characters.</p>
+					</div>
+					<div class="field">
+						<label for="confirm">New password again</label>
+						<input id="confirm" name="confirm" type="password" required minlength="8" autocomplete="new-password" />
+					</div>
+					<button type="submit" class="primary">Change password</button>
+				</form>
+			</details>
+		</section>
+
+		<section class="card" aria-labelledby="help-title">
+			<h2 id="help-title">Help</h2>
+			<p class="muted small" style="margin:0">
+				Press <strong>Guide</strong> at the top of the screen for a tour of Nutmeg. Questions about the family tree are best asked
+				of an admin. For problems with Nutmeg itself, like something not working or a lost account, email{' '}
+				<a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>.
 			</p>
-		</div>
+		</section>
 	</div>
 </Layout>
 
 <style>
-	/* Arriving from the tour's "Link myself now" draws the eye to this card. */
+	.account {
+		max-width: 640px;
+		margin: 0 auto;
+	}
+
+	.account h1 {
+		margin-bottom: 0.2rem;
+	}
+
+	.account > .muted {
+		margin-top: 0;
+	}
+
+	.account .card {
+		margin-bottom: 1.25rem;
+	}
+
+	.account h2 {
+		margin-top: 0;
+	}
+
+	.lead {
+		margin-top: 0;
+		font-size: 1.05rem;
+	}
+
+	/* Until they've linked themselves, this is the one thing to do on the page. */
+	.link-card.unlinked {
+		border-color: var(--accent);
+		box-shadow: 0 0 0 3px var(--accent-soft), var(--shadow);
+	}
+
 	.link-card:target {
 		border-color: var(--accent);
 		box-shadow: 0 0 0 3px var(--accent-soft), var(--shadow);
+	}
+
+	.linked-person,
+	.suggestion,
+	.setting {
+		display: flex;
+		align-items: center;
+		gap: 0.75rem;
+		padding: 0.75rem 0.9rem;
+		border: 1px solid var(--border);
+		border-radius: 10px;
+		background: var(--bg);
+		margin-bottom: 0.75rem;
+	}
+
+	.linked-person > div,
+	.suggestion > div,
+	.setting > div {
+		flex: 1;
+		min-width: 0;
+		overflow-wrap: anywhere;
+	}
+
+	.suggestion {
+		border-color: var(--accent);
+		background: var(--accent-soft);
+		margin-bottom: 1rem;
+	}
+
+	.suggestion button,
+	.linked-person .button {
+		flex: none;
+	}
+
+	.inline-form {
+		display: flex;
+		gap: 0.5rem;
+		flex-wrap: wrap;
+	}
+
+	.inline-form input {
+		flex: 1;
+		min-width: 12rem;
+	}
+
+	details.change {
+		margin: 0 0 1rem;
+	}
+
+	details.change summary {
+		cursor: pointer;
+		color: var(--accent);
+		font-weight: 600;
+		padding: 0.25rem 0;
+		width: fit-content;
+	}
+
+	.change-form {
+		margin-top: 0.75rem;
+		padding: 1rem;
+		border-radius: 10px;
+		background: var(--surface-2);
+	}
+
+	.account .notice {
+		margin: 0 0 0.75rem;
+	}
+
+	.visually-hidden {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		overflow: hidden;
+		clip-path: inset(50%);
+		white-space: nowrap;
+	}
+
+	@media (max-width: 640px) {
+		.linked-person,
+		.suggestion {
+			flex-wrap: wrap;
+		}
+
+		.suggestion button,
+		.linked-person .button {
+			width: 100%;
+		}
 	}
 </style>

@@ -49,6 +49,11 @@
 	box-sizing: border-box;
 }
 
+/* Anything marked hidden stays hidden, even if a class gives it display: grid or flex. */
+[hidden] {
+	display: none !important;
+}
+
 html,
 body {
 	margin: 0;
@@ -432,6 +437,34 @@ textarea {
 	padding: 0.5rem 0.65rem;
 }
 
+/* Password fields get a Show/Hide button inside their right-hand end. */
+.password-field {
+	position: relative;
+	display: block;
+}
+
+.password-field input {
+	padding-right: 4.5rem;
+}
+
+.password-field .password-toggle {
+	position: absolute;
+	top: 50%;
+	right: 0.3rem;
+	transform: translateY(-50%);
+	padding: 0.25rem 0.6rem;
+	font-size: 0.85rem;
+	font-weight: 600;
+	color: var(--accent);
+	background: transparent;
+	border: none;
+	box-shadow: none;
+}
+
+.password-field .password-toggle:hover {
+	background: var(--accent-soft);
+}
+
 input:focus,
 select:focus,
 textarea:focus,
@@ -762,4 +795,41 @@ details.add-existing[open] summary {
 	.topbar nav a {
 		white-space: nowrap;
 	}
+}
+
+/* A pair of choices where one is on, like "Sort by: First name | Surname". */
+.segmented {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.15rem;
+}
+
+.segmented .muted {
+	margin-right: 0.35rem;
+}
+
+.segmented a {
+	padding: 0.4rem 0.75rem;
+	border: 1px solid var(--border);
+	background: var(--surface);
+	color: var(--text);
+	font-size: 0.9rem;
+	font-weight: 600;
+	text-decoration: none;
+}
+
+.segmented a:first-of-type {
+	border-radius: 7px 0 0 7px;
+}
+
+.segmented a:last-of-type {
+	border-radius: 0 7px 7px 0;
+	margin-left: -0.15rem;
+}
+
+.segmented a[aria-current] {
+	background: var(--accent-soft);
+	border-color: var(--accent);
+	color: var(--accent);
+	position: relative;
 }
