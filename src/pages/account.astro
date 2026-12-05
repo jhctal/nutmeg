@@ -77,7 +77,7 @@ if (Astro.request.method === 'POST') {
 }
 
 const savedParam = Astro.url.searchParams.get('saved') as Section | null;
-const saved = savedParam && savedParam in SAVED ? savedParam : null;
+const saved = savedParam && Object.hasOwn(SAVED, savedParam) ? savedParam : null;
 const welcome = !!Astro.url.searchParams.get('welcome');
 const me = user.personId ? getPerson(user.personId) : null;
 // People already linked to someone else's account can't be chosen again.

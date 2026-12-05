@@ -43,7 +43,7 @@ if (Astro.request.method === 'POST') {
 			if (other) change = { type: 'parent.add', parentId: person.id, childId: other };
 			break;
 		case 'add-partner':
-			if (other) change = { type: 'partner.add', aId: person.id, bId: other, status: status in PARTNER_LABELS ? status : 'married' };
+			if (other) change = { type: 'partner.add', aId: person.id, bId: other, status: Object.hasOwn(PARTNER_LABELS, status) ? status : 'married' };
 			break;
 		case 'remove-parent':
 			if (other) change = { type: 'parent.remove', parentId: other, childId: person.id };
@@ -53,7 +53,7 @@ if (Astro.request.method === 'POST') {
 			break;
 		case 'update-partner': {
 			const current = other ? getPartners(person.id).find((p) => p.id === other) : undefined;
-			if (current && status in PARTNER_LABELS && status !== current.status) {
+			if (current && Object.hasOwn(PARTNER_LABELS, status) && status !== current.status) {
 				change = { type: 'partner.update', aId: person.id, bId: current.id, status, before: current.status };
 			} else if (current) {
 				return Astro.redirect(`/people/${person.id}`);

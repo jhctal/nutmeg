@@ -1,3 +1,4 @@
+import type { APIContext, MiddlewareNext } from 'astro';
 import { defineMiddleware } from 'astro:middleware';
 import { SESSION_COOKIE, isAdmin, sessionUser } from './lib/auth';
 import { get } from './lib/db';
@@ -8,7 +9,22 @@ const PUBLIC_PATHS = ['/login', '/setup', '/recover', '/invite/', '/reset/'];
 let setUp = false;
 const isSetUp = () => (setUp ||= !!get('SELECT 1 FROM users LIMIT 1'));
 
-export const onRequest = defineMiddleware((ctx, next) => {
+const SECURITY_HEADERS = {
+	// Invite and reset links carry their token in the path, so never send it to other sites.
+	'Referrer-Policy': 'same-origin',
+	// Nobody else's site can show these pages in a frame (clickjacking).
+	'Content-Security-Policy': "frame-ancestors 'none'",
+	'X-Frame-Options': 'DENY',
+	'X-Content-Type-Options': 'nosniff',
+};
+
+export const onRequest = defineMiddleware(async (ctx, next) => {
+	const response = await route(ctx, next);
+	for (const [name, value] of Object.entries(SECURITY_HEADERS)) response.headers.set(name, value);
+	return response;
+});
+
+function route(ctx: APIContext, next: MiddlewareNext): Response | Promise<Response> {
 	const path = ctx.url.pathname;
 	const token = ctx.cookies.get(SESSION_COOKIE)?.value;
 	const user = token ? sessionUser(token) : null;
@@ -27,4 +43,4 @@ export const onRequest = defineMiddleware((ctx, next) => {
 	}
 
 	return next();
-});
+}

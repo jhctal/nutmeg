@@ -7,7 +7,7 @@ export function parseAnnouncementForm(form: FormData) {
 	const data = {
 		title: str(form, 'title').slice(0, 120),
 		body: str(form, 'body').slice(0, 5000),
-		kind: (kind in KIND_LABELS ? kind : 'general') as AnnouncementKind,
+		kind: (Object.hasOwn(KIND_LABELS, kind) ? kind : 'general') as AnnouncementKind,
 		event_date: str(form, 'event_date') || null,
 		pinned: form.get('pinned') ? 1 : 0,
 	};

@@ -47,3 +47,5 @@ On first visit you'll be asked to create the super admin account. Data is stored
 ## Deploying
 
 Set `SETUP_TOKEN` to a long random value before the first start. A production server won't let anyone create the first account without it, so a stranger can't claim a fresh deployment as super admin. The same code later lets the super admin reset their own password at `/recover`.
+
+Behind a proxy, set `SITE_URL` to the site's public address (Railway's own domain is picked up automatically). Until it's set, every visitor looks like they come from the proxy's IP, so sign-in lockouts would be shared by everyone.
