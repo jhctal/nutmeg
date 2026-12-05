@@ -64,7 +64,7 @@ const newToken = () => randomBytes(32).toString('base64url');
 const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');
 
 // Secure cookies need HTTPS. Set COOKIE_SECURE=false only when testing a production build over plain HTTP.
-const SECURE_COOKIES = import.meta.env.PROD && process.env.COOKIE_SECURE !== 'false';
+export const SECURE_COOKIES = import.meta.env.PROD && process.env.COOKIE_SECURE !== 'false';
 
 export function startSession(cookies: AstroCookies, userId: number) {
 	const token = newToken();
