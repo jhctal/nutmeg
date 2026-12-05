@@ -43,3 +43,7 @@ pnpm dev            # http://localhost:4321
 ```
 
 On first visit you'll be asked to create the super admin account. Data is stored in `data/family.db`.
+
+## Deploying
+
+Set `SETUP_TOKEN` to a long random value before the first start. A production server won't let anyone create the first account without it, so a stranger can't claim a fresh deployment as super admin. The same code later lets the super admin reset their own password at `/recover`.

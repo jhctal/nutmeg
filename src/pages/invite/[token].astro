@@ -1,6 +1,6 @@
 ---
 import Layout from '../../layouts/Layout.astro';
-import { findLink, hashPassword, passwordProblem, startSession, useLink } from '../../lib/auth';
+import { LinkUsedError, findLink, hashPassword, passwordProblem, startSession, useLink } from '../../lib/auth';
 import { get, run, tx } from '../../lib/db';
 import { isEmail, str } from '../../lib/forms';
 import { SUPPORT_EMAIL } from '../../lib/site';
@@ -24,16 +24,23 @@ if (invite && Astro.request.method === 'POST') {
 	else error = passwordProblem(password, String(form.get('confirm') ?? '')) ?? '';
 
 	if (!error) {
-		const userId = tx(() => {
-			useLink(token);
-			return run(
-				'INSERT INTO users (email, name, password_hash, role) VALUES (?, ?, ?, ?)',
-				email,
-				name,
-				hashPassword(password),
-				invite.role ?? 'user',
-			).lastId;
-		});
+		let userId: number;
+		try {
+			userId = tx(() => {
+				useLink(token);
+				return run(
+					'INSERT INTO users (email, name, password_hash, role) VALUES (?, ?, ?, ?)',
+					email,
+					name,
+					hashPassword(password),
+					invite.role ?? 'user',
+				).lastId;
+			});
+		} catch (err) {
+			// Used by another submit meanwhile; reloading shows the link has expired.
+			if (err instanceof LinkUsedError) return Astro.redirect(Astro.url.pathname);
+			throw err;
+		}
 		startSession(Astro.cookies, userId);
 		return Astro.redirect('/account?welcome=1');
 	}

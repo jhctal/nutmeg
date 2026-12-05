@@ -1,8 +1,8 @@
 ---
 import Layout from '../layouts/Layout.astro';
 import PersonSelect from '../components/PersonSelect.astro';
-import { ROLE_LABELS, hashPassword, passwordProblem, verifyPassword } from '../lib/auth';
-import { all, get, run } from '../lib/db';
+import { ROLE_LABELS, endAllSessions, hashPassword, passwordProblem, startSession, verifyPassword } from '../lib/auth';
+import { all, get, run, tx } from '../lib/db';
 import { id, isEmail, str } from '../lib/forms';
 import { fullName, getPerson, lifespan, listPeople } from '../lib/people';
 import { SUPPORT_EMAIL } from '../lib/site';
@@ -64,7 +64,12 @@ if (Astro.request.method === 'POST') {
 			const problem = passwordProblem(password, String(form.get('confirm') ?? ''));
 			if (problem) fail('password', problem);
 			else {
-				run('UPDATE users SET password_hash = ? WHERE id = ?', hashPassword(password), user.id);
+				tx(() => {
+					run('UPDATE users SET password_hash = ? WHERE id = ?', hashPassword(password), user.id);
+					// Sign out everywhere else, in case someone else knows the old password.
+					endAllSessions(user.id);
+				});
+				startSession(Astro.cookies, user.id);
 				return Astro.redirect('/account?saved=password#signing-in');
 			}
 		}

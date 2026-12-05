@@ -164,8 +164,12 @@ export function findLink(kind: LinkKind, token: string): LinkToken | null {
 	);
 }
 
+export class LinkUsedError extends Error {}
+
+/** Marks the link used. Throws LinkUsedError if it already was, e.g. by a second submit racing this one. */
 export function useLink(token: string) {
-	run('UPDATE tokens SET used_at = ? WHERE token_hash = ?', Date.now(), sha256(token));
+	const { changes } = run('UPDATE tokens SET used_at = ? WHERE token_hash = ? AND used_at IS NULL', Date.now(), sha256(token));
+	if (!changes) throw new LinkUsedError('This link has already been used.');
 }
 
 // ---------- login throttling ----------

@@ -8,10 +8,13 @@ import { isEmail, str } from '../lib/forms';
 if (get('SELECT 1 FROM users LIMIT 1')) return Astro.redirect('/login');
 
 const setupToken = process.env.SETUP_TOKEN;
+// Without a setup code, whoever reaches a new deployment first would become
+// super admin, so a production server won't set up until SETUP_TOKEN is set.
+const locked = import.meta.env.PROD && !setupToken;
 let error = '';
 let values = { name: '', email: '', site: '' };
 
-if (Astro.request.method === 'POST') {
+if (!locked && Astro.request.method === 'POST') {
 	const form = await Astro.request.formData();
 	values = { name: str(form, 'name'), email: str(form, 'email'), site: str(form, 'site') };
 	const password = String(form.get('password') ?? '');
@@ -36,9 +39,18 @@ if (Astro.request.method === 'POST') {
 
 <Layout title="Set up" narrow>
 	<h1>Welcome</h1>
-	<p class="muted">Create the super admin account. You'll be able to invite family members next.</p>
+	{
+		locked ? (
+			<div class="notice error">
+				Set a <code>SETUP_TOKEN</code> environment variable on the server, restart it, then come back here. You'll need that
+				code to create the first account.
+			</div>
+		) : (
+			<p class="muted">Create the super admin account. You'll be able to invite family members next.</p>
+		)
+	}
 	{error && <div class="notice error">{error}</div>}
-	<form method="post" class="card">
+	<form method="post" class="card" hidden={locked}>
 		{
 			setupToken && (
 				<div class="field">

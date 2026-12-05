@@ -1,6 +1,6 @@
 ---
 import Layout from '../../layouts/Layout.astro';
-import { endAllSessions, findLink, hashPassword, passwordProblem, startSession, useLink } from '../../lib/auth';
+import { LinkUsedError, endAllSessions, findLink, hashPassword, passwordProblem, startSession, useLink } from '../../lib/auth';
 import { run, tx } from '../../lib/db';
 import { SUPPORT_EMAIL } from '../../lib/site';
 
@@ -14,11 +14,17 @@ if (link?.userId && Astro.request.method === 'POST') {
 	error = passwordProblem(password, String(form.get('confirm') ?? '')) ?? '';
 	if (!error) {
 		const userId = link.userId;
-		tx(() => {
-			useLink(token);
-			run('UPDATE users SET password_hash = ? WHERE id = ?', hashPassword(password), userId);
-			endAllSessions(userId);
-		});
+		try {
+			tx(() => {
+				useLink(token);
+				run('UPDATE users SET password_hash = ? WHERE id = ?', hashPassword(password), userId);
+				endAllSessions(userId);
+			});
+		} catch (err) {
+			// Used by another submit meanwhile; reloading shows the link has expired.
+			if (err instanceof LinkUsedError) return Astro.redirect(Astro.url.pathname);
+			throw err;
+		}
 		startSession(Astro.cookies, userId);
 		return Astro.redirect('/');
 	}
