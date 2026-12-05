@@ -1,8 +1,8 @@
 ---
 import Layout from '../../layouts/Layout.astro';
 import PersonSelect from '../../components/PersonSelect.astro';
-import { ROLE_LABELS, canManage, createLink, endAllSessions, type Role } from '../../lib/auth';
-import { all, get, run } from '../../lib/db';
+import { ROLE_LABELS, SECURE_COOKIES, canManage, createLink, endAllSessions, type Role } from '../../lib/auth';
+import { all, get, run, tx } from '../../lib/db';
 import { id, isEmail, str } from '../../lib/forms';
 import { fullName, getPerson, listPeople } from '../../lib/people';
 
@@ -22,6 +22,20 @@ interface UserRow {
 	person_id: number | null;
 }
 
+// A new link is shown after a redirect, carried there in a short-lived cookie,
+// so refreshing the page doesn't post the form again and make another link.
+const LINK_COOKIE = 'ft_new_link';
+const showLink = (label: string, path: string) => {
+	Astro.cookies.set(LINK_COOKIE, { label, url: publicUrl(path, Astro.url) }, {
+		path: '/admin/users',
+		httpOnly: true,
+		sameSite: 'strict',
+		secure: SECURE_COOKIES,
+		maxAge: 300,
+	});
+	return Astro.redirect('/admin/users');
+};
+
 const findUser = (userId: number | null) =>
 	userId ? get<UserRow>('SELECT id, email, name, role, disabled FROM users WHERE id = ?', userId) : undefined;
 
@@ -36,8 +50,19 @@ if (Astro.request.method === 'POST') {
 		if (!isEmail(email)) error = 'Enter a valid email address.';
 		else if (get('SELECT 1 FROM users WHERE email = ?', email)) error = 'Someone with that email already has an account.';
 		else {
-			const token = createLink('invite', { email, role, createdBy: me.id });
-			link = { label: `Invite link for ${email}`, url: publicUrl(`/invite/${token}`, Astro.url) };
+			// A new invite replaces any pending one for the same address, so there's
+			// only ever one working link per person. Admins can't replace admin invites.
+			const token = tx(() => {
+				run(
+					"DELETE FROM tokens WHERE kind = 'invite' AND email = ? AND used_at IS NULL AND (role = 'user' OR ?)",
+					email,
+					superadmin,
+				);
+				if (get("SELECT 1 FROM tokens WHERE kind = 'invite' AND email = ? AND used_at IS NULL AND expires_at > ?", email, Date.now())) return null;
+				return createLink('invite', { email, role, createdBy: me.id });
+			});
+			if (token) return showLink(`Invite link for ${email}`, `/invite/${token}`);
+			error = 'There is already an admin invite for that email. Ask the super admin to cancel it first.';
 		}
 	} else if (action === 'revoke') {
 		// Admins can only cancel member invites, matching who they can invite.
@@ -66,7 +91,7 @@ if (Astro.request.method === 'POST') {
 		error = "You can't manage that account.";
 	} else if (action === 'reset') {
 		const token = createLink('reset', { userId: target.id, createdBy: me.id });
-		link = { label: `Password reset link for ${target.name}`, url: publicUrl(`/reset/${token}`, Astro.url) };
+		return showLink(`Password reset link for ${target.name}`, `/reset/${token}`);
 	} else if (superadmin && action === 'role') {
 		const role = str(form, 'role');
 		if (role === 'admin' || role === 'user') run('UPDATE users SET role = ? WHERE id = ?', role, target.id);
@@ -78,6 +103,16 @@ if (Astro.request.method === 'POST') {
 	} else if (superadmin && action === 'delete') {
 		run('DELETE FROM users WHERE id = ?', target.id);
 		return Astro.redirect('/admin/users');
+	}
+}
+
+const shown = Astro.cookies.get(LINK_COOKIE);
+if (shown) {
+	Astro.cookies.delete(LINK_COOKIE, { path: '/admin/users' });
+	try {
+		link = shown.json();
+	} catch {
+		// Not ours or garbled; nothing to show.
 	}
 }
 

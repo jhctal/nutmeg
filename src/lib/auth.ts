@@ -50,6 +50,11 @@ export function verifyPassword(password: string, stored: string) {
 	return timingSafeEqual(actual, expected);
 }
 
+// Checked when there's no account for an email, so a wrong email takes as long
+// as a wrong password and response times don't reveal who has an account.
+const DUMMY_HASH = hashPassword(randomBytes(16).toString('hex'));
+export const burnPasswordCheck = (password: string) => void verifyPassword(password, DUMMY_HASH);
+
 // ---------- sessions ----------
 
 export const SESSION_COOKIE = 'ft_session';
@@ -59,7 +64,7 @@ const newToken = () => randomBytes(32).toString('base64url');
 const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');
 
 // Secure cookies need HTTPS. Set COOKIE_SECURE=false only when testing a production build over plain HTTP.
-const SECURE_COOKIES = import.meta.env.PROD && process.env.COOKIE_SECURE !== 'false';
+export const SECURE_COOKIES = import.meta.env.PROD && process.env.COOKIE_SECURE !== 'false';
 
 export function startSession(cookies: AstroCookies, userId: number) {
 	const token = newToken();
@@ -164,8 +169,12 @@ export function findLink(kind: LinkKind, token: string): LinkToken | null {
 	);
 }
 
+export class LinkUsedError extends Error {}
+
+/** Marks the link used. Throws LinkUsedError if it already was, e.g. by a second submit racing this one. */
 export function useLink(token: string) {
-	run('UPDATE tokens SET used_at = ? WHERE token_hash = ?', Date.now(), sha256(token));
+	const { changes } = run('UPDATE tokens SET used_at = ? WHERE token_hash = ? AND used_at IS NULL', Date.now(), sha256(token));
+	if (!changes) throw new LinkUsedError('This link has already been used.');
 }
 
 // ---------- login throttling ----------
@@ -175,14 +184,15 @@ const failures = new Map<string, { count: number; until: number }>();
 const MAX_FAILURES = 8;
 const LOCKOUT_MS = 15 * 60 * 1000;
 
-export function isLockedOut(key: string) {
+/** Pass a higher max for keys shared by many visitors, like an email across all IPs. */
+export function isLockedOut(key: string, max = MAX_FAILURES) {
 	const f = failures.get(key);
 	if (!f) return false;
 	if (f.until < Date.now()) {
 		failures.delete(key);
 		return false;
 	}
-	return f.count >= MAX_FAILURES;
+	return f.count >= max;
 }
 
 export function recordFailure(key: string) {
